@@ -10,12 +10,17 @@
     --bg: #f6f3ec; --card: #ffffff; --ink: #24302b; --muted: #6b766f; --line: #e3ddd0;
     --accent: #2f7d5b; --accent-ink: #ffffff; --accent-soft: #e2f0e8; --star: #f2a516;
     --danger: #b3402f; --chip: #f1ede4;
+    /* 과목 색 (순서 고정: 흘려듣기·집중듣기·영어책·한글책·수학) */
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac;
+    --grid: #ebe6da; --bar: #2f7d5b;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #161a18; --card: #202623; --ink: #e8ece9; --muted: #9aa59f; --line: #333b37;
       --accent: #5cc193; --accent-ink: #0f1a14; --accent-soft: #23372d; --star: #f5b83d;
       --danger: #ef7a66; --chip: #2a312d;
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b;
+      --grid: #2c3430; --bar: #5cc193;
     }
   }
   * { box-sizing: border-box; }
@@ -88,6 +93,41 @@
   .banner { background: var(--accent-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
   .empty { text-align: center; color: var(--muted); padding: 30px 0; }
   .step { display: flex; gap: 10px; margin-bottom: 10px; }
+  /* 통계 */
+  .pager { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .pager b { font-size: 17px; }
+  .pager button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 50%; width: 40px; height: 40px; font-size: 18px; cursor: pointer; }
+  .pager button:disabled { opacity: .35; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .tile .k { font-size: 13px; color: var(--muted); }
+  .tile .v { font-size: 22px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+  .chart .hit { fill: transparent; cursor: pointer; }
+  .chart .hit.on { fill: var(--ink); fill-opacity: .06; }
+  .tip {
+    position: absolute; top: 0; pointer-events: none; background: var(--ink); color: var(--bg);
+    border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.5; min-width: 120px; z-index: 2;
+    box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  }
+  .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 13px; color: var(--ink); }
+  .legend .sw, .hbar .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .hbar { margin: 8px 0; font-size: 14px; }
+  .hbar .top { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .hbar .track { height: 10px; border-radius: 0 4px 4px 0; overflow: hidden; }
+  .hbar .fill { height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .tablewrap { overflow-x: auto; margin: 0 -4px; }
+  table.st { border-collapse: collapse; font-size: 13px; width: 100%; font-variant-numeric: tabular-nums; }
+  table.st th, table.st td { padding: 6px 5px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  table.st th:first-child, table.st td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
+  table.st thead th { color: var(--muted); font-weight: 600; }
+  table.st tr.sum td { font-weight: 700; }
+  table.st td.zero { color: var(--line); }
+  .levels { display: flex; flex-wrap: wrap; gap: 8px; }
+  .levels span { background: var(--chip); border-radius: 10px; padding: 6px 10px; font-size: 14px; }
   .step > b { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
 </style>
 </head>
@@ -151,9 +191,13 @@
     <div id="list"><div class="empty">불러오는 중…</div></div>
   </section>
 
-  <!-- 통계 (2단계) -->
+  <!-- 통계 -->
   <section id="view-stats" class="hidden">
-    <div class="card empty">📊 주간·월간 그래프는 다음 단계에서 만들어요.</div>
+    <div class="chips" id="statTabs" style="margin-bottom:12px">
+      <button class="chip on" type="button" data-mode="week">주간</button>
+      <button class="chip" type="button" data-mode="month">월간</button>
+    </div>
+    <div id="stats"><div class="empty">불러오는 중…</div></div>
   </section>
 
   <!-- 설정 -->
@@ -260,11 +304,50 @@
       });
   }
 
+  // 둘러보기용 가짜 기록 (최근 70일)
+  var demoSeeded = false;
+  function seedDemo() {
+    demoSeeded = true;
+    var seed = 7;
+    function rnd(n) { seed = (seed * 9301 + 49297) % 233280; return Math.floor(seed / 233280 * n); }
+    for (var off = -69; off <= -1; off++) {
+      if (rnd(10) < 2) continue;
+      var key = today(off), sessions = [], total = 0;
+      function add(subject, minutes, n, level, pages) {
+        var books = [];
+        for (var i = 0; i < n; i++) books.push({ title: '예시 책 ' + (rnd(90) + 1), pages: pages ? 20 + rnd(30) : 0, level: level, stars: '★★★★' });
+        sessions.push({ subject: subject, minutes: minutes, books: books, memo: '' }); total += minutes;
+      }
+      add('흘려듣기', 30 + rnd(60), 1, 'JD2', false);
+      add('한글책', 20 + rnd(40), 2 + rnd(4), 'JK3', true);
+      if (rnd(10) < 8) add('집중듣기', 15 + rnd(20), 4 + rnd(8), off < -30 ? 'J1' : 'J2', false);
+      if (rnd(10) < 3) add('영어책', 10 + rnd(15), 1 + rnd(2), 'J1', true);
+      if (rnd(10) < 7) add('수학', 5 + rnd(2) * 5, 1, '', false);
+      demoDays.push({ date: key, total: total, sessions: sessions });
+    }
+    demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  }
+
   function demoApi(p) {
     return new Promise(function (res) {
       setTimeout(function () {
         if (p.action === 'ping') return res({ ok: true, title: '둘러보기' });
-        if (p.action === 'recent') return res({ ok: true, days: demoDays.slice() });
+        if (!demoSeeded) seedDemo();
+        if (p.action === 'recent') {
+          var cut = today(1 - p.days);
+          return res({ ok: true, days: demoDays.filter(function (d) { return d.date >= cut; }) });
+        }
+        if (p.action === 'all') {
+          var rows = [];
+          demoDays.slice().reverse().forEach(function (d) {
+            d.sessions.forEach(function (s) {
+              if (s.subject === '메모') return;
+              if (!s.books.length) rows.push([d.date, s.subject, s.minutes, 0, 0, '']);
+              s.books.forEach(function (b, i) { rows.push([d.date, s.subject, i === 0 ? s.minutes : 0, b.title ? 1 : 0, Number(b.pages) || 0, b.level || '']); });
+            });
+          });
+          return res({ ok: true, rows: rows });
+        }
         if (p.action === 'add') {
           var day = demoDays.filter(function (d) { return d.date === p.date; })[0];
           if (!day) { day = { date: p.date, total: 0, sessions: [] }; demoDays.push(day); demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
@@ -377,7 +460,7 @@
       .then(function (r) {
         toast('저장했어요! (' + r.rows + '줄) 🎉');
         state.books = [newBook()]; state.minutes = null; $('minutesInput').value = ''; $('memo').value = '';
-        renderMinutes(); renderForm(); listDirty = true;
+        renderMinutes(); renderForm(); listDirty = true; statDirty = true;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       })
       .catch(function (e) { toast(e.message, true); })
@@ -419,6 +502,211 @@
     });
   }
 
+  // ── 통계 화면 ────────────────────────────────────────────
+  var STAT_SUBJ = ['흘려듣기', '집중듣기', '영어책', '한글책', '수학'];
+  var SCOLOR = { '흘려듣기': 'var(--s1)', '집중듣기': 'var(--s2)', '영어책': 'var(--s3)', '한글책': 'var(--s4)', '수학': 'var(--s5)' };
+  var BOOK_SUBJ = ['한글책', '집중듣기', '영어책'];
+  var statRows = null, statDirty = true, statMode = 'week';
+  var weekStart = mondayOf(today(0)), monthKey = today(0).slice(0, 7);
+
+  function parseKey(k) { var p = k.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function addDays(k, n) { var d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); }
+  function mondayOf(k) { var d = parseKey(k); return addDays(k, -((d.getDay() + 6) % 7)); }
+  function md(k) { var d = parseKey(k); return (d.getMonth() + 1) + '/' + d.getDate(); }
+  function hmShort(min) { min = Math.round(min); var h = Math.floor(min / 60), m = min % 60; return h ? h + '시간' + (m ? ' ' + m + '분' : '') : m + '분'; }
+
+  // 기간 안의 기록 모으기
+  function aggregate(from, to) {
+    var a = { byDay: {}, minutes: {}, books: {}, pages: {}, days: {}, level: {}, total: 0 };
+    STAT_SUBJ.forEach(function (s) { a.minutes[s] = 0; a.books[s] = 0; a.pages[s] = 0; });
+    statRows.forEach(function (r) {
+      var k = r[0], s = r[1];
+      if (k < from || k > to || a.minutes[s] === undefined) return;
+      var day = a.byDay[k] || (a.byDay[k] = { total: 0 });
+      day[s] = (day[s] || 0) + r[2]; day.total += r[2];
+      a.minutes[s] += r[2]; a.total += r[2];
+      if (r[3] && BOOK_SUBJ.indexOf(s) >= 0) a.books[s]++;
+      a.pages[s] += r[4];
+      if (r[2] || r[3]) a.days[k] = 1;
+      if (r[5]) a.level[s] = r[5];
+    });
+    a.dayCount = Object.keys(a.days).length;
+    return a;
+  }
+
+  function tile(k, v) { return el('div', { 'class': 'tile' }, [el('div', { 'class': 'k', text: k }), el('div', { 'class': 'v', text: v })]); }
+  function card(title, kids) { return el('div', { 'class': 'card' }, [title ? el('p', { 'class': 'label', text: title }) : null].concat(kids)); }
+  function legend(series) {
+    return el('div', { 'class': 'legend' }, series.map(function (s) { return el('span', null, [el('span', { 'class': 'sw', style: 'background:' + s.color }), s.name]); }));
+  }
+
+  // 쌓은 막대그래프 (SVG). cols = [{label, title, values:{이름:분}}]
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs) { var n = document.createElementNS(SVGNS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
+  function niceStep(max) {
+    var steps = [10, 15, 30, 60, 90, 120, 180, 240, 360, 600, 1200, 1800, 3000, 6000];
+    for (var i = 0; i < steps.length; i++) if (max / steps[i] <= 4) return steps[i];
+    return Math.ceil(max / 4 / 600) * 600;
+  }
+  function topRounded(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h);
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) +
+      'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+  function barChart(cols, series, opts) {
+    opts = opts || {};
+    var W = 340, H = 190, L = 44, R = 4, T = 10, B = 24;
+    var pw = W - L - R, ph = H - T - B;
+    var max = 0;
+    cols.forEach(function (c) { c.total = series.reduce(function (s, se) { return s + (c.values[se.name] || 0); }, 0); max = Math.max(max, c.total); });
+    var step = niceStep(Math.max(max, 30)), top = Math.ceil(Math.max(max, 1) / step) * step;
+    var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': opts.aria || '막대그래프' });
+    for (var v = 0; v <= top; v += step) {
+      var y = T + ph - v / top * ph;
+      s.appendChild(svg('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': v === 0 ? 1.5 : 1 }));
+      var t = svg('text', { x: L - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = v === 0 ? '0' : hmShort(v); s.appendChild(t);
+    }
+    var slot = pw / cols.length, bw = Math.max(3, Math.min(26, slot * 0.62));
+    var wrap = el('div', { 'class': 'chart' }), tip = el('div', { 'class': 'tip hidden' });
+    var hits = [];
+    cols.forEach(function (c, i) {
+      var x = L + slot * i + (slot - bw) / 2, yCur = T + ph;
+      var drawn = series.filter(function (se) { return (c.values[se.name] || 0) > 0; });
+      drawn.forEach(function (se, j) {
+        var h = (c.values[se.name] / top) * ph, gap = j > 0 ? 2 : 0;
+        var hh = Math.max(0, h - gap), yy = yCur - h;
+        if (hh > 0.5) {
+          s.appendChild(j === drawn.length - 1 ? svg('path', { d: topRounded(x, yy, bw, hh, 4), fill: se.color }) : svg('rect', { x: x, y: yy, width: bw, height: hh, fill: se.color }));
+        }
+        yCur -= h;
+      });
+      if (c.label && (!opts.labelEvery || i % opts.labelEvery === 0 || i === cols.length - 1)) {
+        var lt = svg('text', { x: L + slot * i + slot / 2, y: H - 6, 'text-anchor': 'middle' }); lt.textContent = c.label; s.appendChild(lt);
+      }
+      var hit = svg('rect', { 'class': 'hit', x: L + slot * i, y: T, width: slot, height: ph, rx: 4 });
+      function showTip() {
+        hits.forEach(function (h) { h.classList.remove('on'); }); hit.classList.add('on');
+        tip.innerHTML = '';
+        tip.appendChild(el('div', { style: 'font-weight:700', text: c.title + ' · ' + hmShort(c.total) }));
+        series.forEach(function (se) {
+          if (series.length > 1 && !(c.values[se.name] > 0)) return;
+          if (series.length > 1) tip.appendChild(el('div', null, [el('span', { 'class': 'sw', style: 'background:' + se.color }), se.name + ' ' + hmShort(c.values[se.name])]));
+        });
+        if (!c.total) tip.appendChild(el('div', { text: '기록 없음' }));
+        tip.classList.remove('hidden');
+        var bx = wrap.getBoundingClientRect(), frac = (L + slot * (i + 0.5)) / W;
+        var left = frac * bx.width - tip.offsetWidth / 2;
+        tip.style.left = Math.max(0, Math.min(bx.width - tip.offsetWidth, left)) + 'px';
+      }
+      hit.addEventListener('pointerenter', showTip); hit.addEventListener('click', showTip);
+      hits.push(hit); s.appendChild(hit);
+    });
+    s.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') { tip.classList.add('hidden'); hits.forEach(function (h) { h.classList.remove('on'); }); } });
+    wrap.appendChild(s); wrap.appendChild(tip);
+    return wrap;
+  }
+
+  function hbars(a) {
+    var max = Math.max.apply(null, STAT_SUBJ.map(function (s) { return a.minutes[s]; }).concat([1]));
+    return STAT_SUBJ.map(function (s) {
+      return el('div', { 'class': 'hbar' }, [
+        el('div', { 'class': 'top' }, [el('span', null, [el('span', { 'class': 'sw', style: 'background:' + SCOLOR[s] }), s]), el('b', { text: hmShort(a.minutes[s]) })]),
+        el('div', { 'class': 'track' }, [el('div', { 'class': 'fill', style: 'width:' + (a.minutes[s] / max * 100) + '%;background:' + SCOLOR[s] })])
+      ]);
+    });
+  }
+
+  function levelsBox(a) {
+    var kids = STAT_SUBJ.filter(function (s) { return a.level[s]; }).map(function (s) { return el('span', { text: s + ' ' + a.level[s] }); });
+    return kids.length ? card('현재 단계', [el('div', { 'class': 'levels' }, kids)]) : null;
+  }
+
+  function pager(label, onPrev, onNext, nextDisabled) {
+    var next = el('button', { type: 'button', 'aria-label': '다음', text: '▶', on: { click: onNext } });
+    if (nextDisabled) next.disabled = true;
+    return el('div', { 'class': 'pager' }, [el('button', { type: 'button', 'aria-label': '이전', text: '◀', on: { click: onPrev } }), el('b', { text: label }), next]);
+  }
+
+  function renderWeek(box) {
+    var end = addDays(weekStart, 6), a = aggregate(weekStart, end);
+    var books = BOOK_SUBJ.reduce(function (s, k) { return s + a.books[k]; }, 0);
+    box.appendChild(pager(md(weekStart) + ' ~ ' + md(end) + (weekStart === mondayOf(today(0)) ? ' (이번 주)' : ''),
+      function () { weekStart = addDays(weekStart, -7); renderStats(); },
+      function () { weekStart = addDays(weekStart, 7); renderStats(); }, weekStart >= mondayOf(today(0))));
+    box.appendChild(el('div', { 'class': 'tiles' }, [tile('한 주 총 시간', hmShort(a.total)), tile('하루 평균', hmShort(a.total / 7)), tile('읽고 들은 책', books + '권'), tile('기록한 날', a.dayCount + '일')]));
+
+    var series = STAT_SUBJ.map(function (s) { return { name: s, color: SCOLOR[s] }; });
+    var cols = [];
+    for (var i = 0; i < 7; i++) {
+      var k = addDays(weekStart, i), d = a.byDay[k] || {};
+      cols.push({ label: '월화수목금토일'[i], title: md(k) + '(' + '월화수목금토일'[i] + ')', values: d });
+    }
+    box.appendChild(card('요일별 시간', [barChart(cols, series, { aria: '요일별 과목 시간 막대그래프' }), legend(series), el('p', { 'class': 'small', style: 'margin:8px 0 0', text: '막대를 누르면 과목별 시간이 보여요.' })]));
+
+    // 표 (시트의 주간분석과 같은 모양)
+    var head = el('tr', null, [el('th', { text: '과목' })].concat(cols.map(function (c) { return el('th', { text: c.label }); })).concat([el('th', { text: '합계' }), el('th', { text: '일평균' })]));
+    var tbody = el('tbody');
+    function row(name, fn, sum) {
+      var tot = 0, tds = cols.map(function (c, i) { var v = fn(a.byDay[addDays(weekStart, i)] || {}); tot += v; return el('td', { 'class': v ? '' : 'zero', text: v ? String(v) : '-' }); });
+      tbody.appendChild(el('tr', { 'class': sum ? 'sum' : '' }, [el('td', { text: name })].concat(tds).concat([el('td', { text: hmShort(tot) }), el('td', { text: Math.round(tot / 7) + '분' })])));
+    }
+    function g(list) { return function (d) { return list.reduce(function (s, k) { return s + (d[k] || 0); }, 0); }; }
+    row('흘려듣기', g(['흘려듣기'])); row('집중듣기', g(['집중듣기'])); row('영어책', g(['영어책']));
+    row('영어합계', g(['흘려듣기', '집중듣기', '영어책']), true);
+    row('한글책', g(['한글책'])); row('수학', g(['수학']));
+    row('영어외합계', g(['한글책', '수학']), true);
+    row('총합계', g(STAT_SUBJ), true);
+    box.appendChild(card('과목별 시간표 (분)', [el('div', { 'class': 'tablewrap' }, [el('table', { 'class': 'st' }, [el('thead', null, [head]), tbody])])]));
+    var lv = levelsBox(aggregate('0000-00-00', end)); if (lv) box.appendChild(lv);
+  }
+
+  function renderMonth(box) {
+    var p = monthKey.split('-').map(Number), first = monthKey + '-01';
+    var nDays = new Date(p[0], p[1], 0).getDate(), last = monthKey + '-' + pad(nDays);
+    var a = aggregate(first, last), thisMonth = today(0).slice(0, 7);
+    function shift(n) { var d = new Date(p[0], p[1] - 1 + n, 1); monthKey = d.getFullYear() + '-' + pad(d.getMonth() + 1); renderStats(); }
+    box.appendChild(pager(p[0] + '년 ' + p[1] + '월', function () { shift(-1); }, function () { shift(1); }, monthKey >= thisMonth));
+    box.appendChild(el('div', { 'class': 'tiles' }, [
+      tile('총 시간', hmShort(a.total)), tile('기록한 날', a.dayCount + '일'),
+      tile('한글책', a.books['한글책'] + '권 · ' + a.pages['한글책'] + '쪽'), tile('집중듣기', a.books['집중듣기'] + '권'),
+      tile('영어책', a.books['영어책'] + '권' + (a.pages['영어책'] ? ' · ' + a.pages['영어책'] + '쪽' : '')), tile('하루 평균 (기록한 날)', hmShort(a.dayCount ? a.total / a.dayCount : 0))
+    ]));
+    var cols = [];
+    for (var i = 1; i <= nDays; i++) {
+      var k = monthKey + '-' + pad(i), d = a.byDay[k] || {};
+      cols.push({ label: String(i), title: p[1] + '/' + i, values: { '합계': d.total || 0 } });
+    }
+    box.appendChild(card('날짜별 총 시간', [barChart(cols, [{ name: '합계', color: 'var(--bar)' }], { labelEvery: 5, aria: '날짜별 총 시간 막대그래프' })]));
+    box.appendChild(card('과목별 시간', hbars(a)));
+
+    // 최근 6개월 추이
+    var mcols = [];
+    for (var j = -5; j <= 0; j++) {
+      var dd = new Date(p[0], p[1] - 1 + j, 1), mk = dd.getFullYear() + '-' + pad(dd.getMonth() + 1);
+      var ma = aggregate(mk + '-01', mk + '-31');
+      mcols.push({ label: (dd.getMonth() + 1) + '월', title: dd.getFullYear() + '년 ' + (dd.getMonth() + 1) + '월', values: ma.minutes });
+    }
+    var series = STAT_SUBJ.map(function (s) { return { name: s, color: SCOLOR[s] }; });
+    box.appendChild(card('최근 6개월', [barChart(mcols, series, { aria: '월별 과목 시간 막대그래프' }), legend(series)]));
+    var lv = levelsBox(aggregate('0000-00-00', last)); if (lv) box.appendChild(lv);
+  }
+
+  function renderStats() {
+    var box = $('stats'); box.innerHTML = '';
+    if (statMode === 'week') renderWeek(box); else renderMonth(box);
+  }
+
+  function loadStats() {
+    var box = $('stats');
+    box.innerHTML = ''; box.appendChild(el('div', { 'class': 'empty', text: '불러오는 중…' }));
+    api({ action: 'all' }).then(function (r) { statRows = r.rows; statDirty = false; renderStats(); })
+      .catch(function (e) {
+        box.innerHTML = '';
+        var msg = /알 수 없는 요청/.test(e.message) ? '연결 다리 코드를 새 버전으로 바꿔 주세요. (2단계 안내서 참고)' : e.message;
+        box.appendChild(el('div', { 'class': 'card empty', text: msg }));
+      });
+  }
+
   // ── 설정 화면 ────────────────────────────────────────────
   function connect() {
     var url = $('url').value.trim(), pin = $('pin').value.trim(), msg = $('connMsg');
@@ -429,7 +717,7 @@
     var btn = $('connect'); btn.disabled = true; msg.textContent = '연결하는 중…';
     var next = { url: url, pin: pin, demo: false };
     api({ action: 'ping' }, next).then(function (r) {
-      cfg = next; store('cfg', cfg); listDirty = true; applyMode();
+      cfg = next; store('cfg', cfg); listDirty = true; statDirty = true; applyMode();
       msg.textContent = '✅ 연결됐어요: ' + r.title;
       toast('시트와 연결됐어요!');
       setTimeout(function () { show('add'); }, 800);
@@ -447,6 +735,7 @@
     ['add', 'list', 'stats', 'settings'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== name); });
     document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === name); });
     if (name === 'list' && listDirty) loadList();
+    if (name === 'stats' && statDirty) loadStats();
     window.scrollTo(0, 0);
   }
 
@@ -459,7 +748,13 @@
   $('addBook').addEventListener('click', function () { state.books.push(newBook()); renderForm(); });
   $('save').addEventListener('click', save);
   $('connect').addEventListener('click', connect);
-  $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); listDirty = true; show('add'); toast('둘러보기 모드예요'); });
+  $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); listDirty = true; statDirty = true; show('add'); toast('둘러보기 모드예요'); });
+  document.querySelectorAll('#statTabs .chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#statTabs .chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+      statMode = b.getAttribute('data-mode'); if (statRows) renderStats(); else loadStats();
+    });
+  });
   document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-view')); }); });
   document.querySelectorAll('#rangeChips .chip').forEach(function (b) {
     b.addEventListener('click', function () {
