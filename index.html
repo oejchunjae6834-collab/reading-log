@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f7d5b">
+<title>독서 기록장</title>
+<style>
+  :root {
+    --bg: #f6f3ec; --card: #ffffff; --ink: #24302b; --muted: #6b766f; --line: #e3ddd0;
+    --accent: #2f7d5b; --accent-ink: #ffffff; --accent-soft: #e2f0e8; --star: #f2a516;
+    --danger: #b3402f; --chip: #f1ede4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161a18; --card: #202623; --ink: #e8ece9; --muted: #9aa59f; --line: #333b37;
+      --accent: #5cc193; --accent-ink: #0f1a14; --accent-soft: #23372d; --star: #f5b83d;
+      --danger: #ef7a66; --chip: #2a312d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    font-size: 16px; line-height: 1.45; -webkit-tap-highlight-color: transparent;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  header { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; }
+  header h1 { margin: 0; font-size: 21px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  main { max-width: 560px; margin: 0 auto; padding: 8px 16px 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .label { font-size: 14px; font-weight: 700; color: var(--muted); margin: 0 0 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+    padding: 9px 14px; border-radius: 999px; font-size: 15px; cursor: pointer; font-family: inherit;
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  input, select, textarea {
+    font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; width: 100%; min-width: 0;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  textarea { resize: vertical; min-height: 60px; }
+  .book { border: 1px dashed var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; position: relative; }
+  .book .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .book .del { position: absolute; top: 6px; right: 6px; border: 0; background: none; color: var(--muted); font-size: 20px; padding: 4px 8px; cursor: pointer; }
+  .book .num { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .stars { display: flex; gap: 2px; }
+  .stars button { border: 0; background: none; font-size: 26px; line-height: 1; padding: 2px; cursor: pointer; color: var(--line); }
+  .stars button.on { color: var(--star); }
+  .btn {
+    display: block; width: 100%; border: 0; border-radius: 14px; padding: 15px; font: inherit; font-weight: 700;
+    font-size: 17px; background: var(--accent); color: var(--accent-ink); cursor: pointer;
+  }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .btn:disabled { opacity: .55; }
+  .small { font-size: 13px; color: var(--muted); }
+  .hidden { display: none !important; }
+  nav {
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--card);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5;
+  }
+  nav button {
+    flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px;
+    padding: 8px 0 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  nav button .ic { font-size: 22px; line-height: 1.1; }
+  nav button.on { color: var(--accent); font-weight: 700; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px;
+    z-index: 10; max-width: calc(100% - 32px); text-align: center; transition: opacity .25s;
+  }
+  .toast.err { background: var(--danger); color: #fff; }
+  .day h3 { margin: 0; font-size: 17px; }
+  .day .total { color: var(--accent); font-weight: 700; }
+  .sess { padding: 10px 0; border-top: 1px solid var(--line); }
+  .sess:first-of-type { border-top: 0; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .sess ul { margin: 6px 0 0; padding-left: 18px; }
+  .sess li { font-size: 15px; }
+  .sess li .meta { color: var(--muted); font-size: 13px; }
+  .starline { color: var(--star); letter-spacing: -1px; }
+  .banner { background: var(--accent-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+  .step { display: flex; gap: 10px; margin-bottom: 10px; }
+  .step > b { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 독서 기록장</h1>
+  <p id="sub">오늘 읽고 들은 것을 기록해요</p>
+</header>
+
+<main>
+  <div id="demoBanner" class="banner hidden">지금은 <b>둘러보기 모드</b>예요. 기록이 시트에 저장되지 않아요. 설정에서 연결하면 진짜로 저장돼요.</div>
+
+  <!-- 기록하기 -->
+  <section id="view-add">
+    <div class="card">
+      <p class="label">날짜</p>
+      <div class="row">
+        <input type="date" id="date" style="flex:1">
+        <button class="chip" type="button" data-day="0">오늘</button>
+        <button class="chip" type="button" data-day="-1">어제</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="label">무엇을 했나요?</p>
+      <div class="chips" id="subjects"></div>
+    </div>
+
+    <div class="card" id="timeCard">
+      <p class="label">몇 분 했나요?</p>
+      <div class="chips" id="minutes"></div>
+      <div class="row" style="margin-top:10px">
+        <input type="number" id="minutesInput" inputmode="numeric" min="0" max="600" placeholder="직접 입력 (분)">
+      </div>
+    </div>
+
+    <div class="card" id="booksCard">
+      <p class="label" id="booksLabel">읽은 책</p>
+      <div id="books"></div>
+      <button class="btn ghost" type="button" id="addBook">＋ 한 권 더 추가</button>
+      <p class="small" id="booksHint" style="margin:8px 0 0">시간은 첫 줄에만 적혀요. 시트에 적던 방식과 같아요.</p>
+    </div>
+
+    <div class="card">
+      <p class="label">메모 (선택)</p>
+      <textarea id="memo" placeholder="예: 스스로 골라 읽음, 웃으면서 들음"></textarea>
+    </div>
+
+    <button class="btn" type="button" id="save">저장하기</button>
+  </section>
+
+  <!-- 기록 보기 -->
+  <section id="view-list" class="hidden">
+    <div class="row" style="margin-bottom:12px">
+      <div class="chips" id="rangeChips">
+        <button class="chip on" type="button" data-days="7">최근 7일</button>
+        <button class="chip" type="button" data-days="14">14일</button>
+        <button class="chip" type="button" data-days="31">한 달</button>
+      </div>
+    </div>
+    <div id="list"><div class="empty">불러오는 중…</div></div>
+  </section>
+
+  <!-- 통계 (2단계) -->
+  <section id="view-stats" class="hidden">
+    <div class="card empty">📊 주간·월간 그래프는 다음 단계에서 만들어요.</div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="view-settings" class="hidden">
+    <div class="card">
+      <p class="label">시트와 연결하기</p>
+      <div class="step"><b>1</b><div>안내서대로 앱스 스크립트를 배포하고 받은 <b>웹 앱 주소</b>를 붙여넣어 주세요.</div></div>
+      <input type="url" id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <div class="step" style="margin-top:12px"><b>2</b><div>스크립트 속성에 넣은 <b>PIN</b>을 입력해 주세요.</div></div>
+      <input type="password" id="pin" inputmode="numeric" placeholder="PIN" autocomplete="off">
+      <div style="height:12px"></div>
+      <button class="btn" type="button" id="connect">연결 확인하고 저장</button>
+      <p class="small" id="connMsg" style="margin:10px 0 0"></p>
+    </div>
+    <div class="card">
+      <p class="label">먼저 둘러보기</p>
+      <p class="small" style="margin-top:0">시트에 연결하지 않고 화면만 써 볼 수 있어요. 이때 기록은 저장되지 않아요.</p>
+      <button class="btn ghost" type="button" id="demo">둘러보기 모드로 쓰기</button>
+    </div>
+    <p class="small">주소와 PIN은 이 휴대폰 안에만 저장돼요.</p>
+  </section>
+</main>
+
+<nav>
+  <button type="button" data-view="add" class="on"><span class="ic">✏️</span>기록하기</button>
+  <button type="button" data-view="list"><span class="ic">🗓️</span>기록 보기</button>
+  <button type="button" data-view="stats"><span class="ic">📊</span>통계</button>
+  <button type="button" data-view="settings"><span class="ic">⚙️</span>설정</button>
+</nav>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── 시트와 똑같이 맞춘 선택지 ─────────────────────────────
+  var SUBJECTS = [
+    { name: '한글책',  books: true,  pages: true,  levels: pre('JK', 10), time: true,  label: '읽은 책' },
+    { name: '집중듣기', books: true,  pages: false, levels: pre('J', 10),  time: true,  label: '들은 책' },
+    { name: '흘려듣기', books: true,  pages: false, levels: pre('JD', 9),  time: true,  label: '들은 것 (예: 리틀팍스, Peppa Pig)' },
+    { name: '영어책',  books: true,  pages: true,  levels: pre('J', 10),  time: true,  label: '읽은 책' },
+    { name: '수학',    books: true,  pages: false, levels: null,          time: true,  label: '공부한 내용 (예: 소마셈A2)' },
+    { name: '메모',    books: false, pages: false, levels: null,          time: false, label: '' }
+  ];
+  var MINUTES = [5, 10, 15, 20, 30, 40, 50, 60];
+  function pre(p, n) { var a = []; for (var i = 1; i <= n; i++) a.push(p + i); return a; }
+
+  // ── 휴대폰에 저장하는 설정 (실패해도 앱은 돌아가게) ─────────
+  function load(k, d) { try { var v = localStorage.getItem('rec.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function store(k, v) { try { localStorage.setItem('rec.' + k, JSON.stringify(v)); } catch (e) {} }
+
+  var cfg = load('cfg', { url: '', pin: '', demo: false });
+  var lastLevel = load('lastLevel', {});
+  var state = { subject: load('lastSubject', '한글책'), minutes: null, books: [] };
+
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'on') for (var ev in attrs.on) n.addEventListener(ev, attrs.on[ev]);
+      else n.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function subj() { return SUBJECTS.filter(function (s) { return s.name === state.subject; })[0] || SUBJECTS[0]; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function keyOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function today(offset) { var d = new Date(); d.setDate(d.getDate() + (offset || 0)); return keyOf(d); }
+  function hm(min) { min = Math.round(min || 0); var h = Math.floor(min / 60), m = min % 60; return h ? h + '시간 ' + (m ? m + '분' : '') : m + '분'; }
+  function prettyDate(key) {
+    var p = key.split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2]);
+    var w = '일월화수목금토'[d.getDay()];
+    var label = key === today(0) ? ' · 오늘' : key === today(-1) ? ' · 어제' : '';
+    return p[1] + '월 ' + p[2] + '일 (' + w + ')' + label;
+  }
+
+  var toastTimer;
+  function toast(msg, isErr) {
+    var t = document.querySelector('.toast');
+    if (!t) { t = el('div', { 'class': 'toast' }); document.body.appendChild(t); }
+    t.textContent = msg; t.className = 'toast' + (isErr ? ' err' : ''); t.style.opacity = 1;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.opacity = 0; }, isErr ? 4500 : 2200);
+  }
+
+  // ── 시트와 통신 ──────────────────────────────────────────
+  var demoDays = [];
+  function api(payload, override) {
+    var c = override || cfg;
+    if (c.demo && !override) return demoApi(payload);
+    if (!c.url) return Promise.reject(new Error('설정에서 시트 연결을 먼저 해 주세요.'));
+    payload.pin = c.pin;
+    // text/plain 으로 보내야 구글이 추가 확인 없이 받아 줍니다.
+    return fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+      .then(function (r) { if (!r.ok) throw new Error('연결 다리가 응답하지 않아요 (' + r.status + ')'); return r.text(); })
+      .then(function (t) {
+        var j; try { j = JSON.parse(t); } catch (e) { throw new Error('웹 앱 주소가 맞는지, 액세스 권한이 "모든 사용자"인지 확인해 주세요.'); }
+        if (!j.ok) throw new Error(j.error || '알 수 없는 오류');
+        return j;
+      }, function (e) {
+        if (e instanceof TypeError) throw new Error('인터넷 연결이나 웹 앱 주소를 확인해 주세요.');
+        throw e;
+      });
+  }
+
+  function demoApi(p) {
+    return new Promise(function (res) {
+      setTimeout(function () {
+        if (p.action === 'ping') return res({ ok: true, title: '둘러보기' });
+        if (p.action === 'recent') return res({ ok: true, days: demoDays.slice() });
+        if (p.action === 'add') {
+          var day = demoDays.filter(function (d) { return d.date === p.date; })[0];
+          if (!day) { day = { date: p.date, total: 0, sessions: [] }; demoDays.push(day); demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
+          day.sessions.push({ subject: p.subject, minutes: Number(p.minutes) || 0, memo: p.memo, books: p.items.filter(function (b) { return b.title; }) });
+          day.total += Number(p.minutes) || 0;
+          return res({ ok: true, rows: Math.max(1, p.items.length) });
+        }
+        res({ ok: false, error: '?' });
+      }, 350);
+    });
+  }
+
+  // ── 기록하기 화면 ────────────────────────────────────────
+  function newBook() {
+    return { title: '', author: '', pages: '', level: lastLevel[state.subject] || '', stars: '' };
+  }
+
+  function renderSubjects() {
+    var box = $('subjects'); box.innerHTML = '';
+    SUBJECTS.forEach(function (s) {
+      box.appendChild(el('button', {
+        type: 'button', 'class': 'chip' + (s.name === state.subject ? ' on' : ''), text: s.name,
+        on: { click: function () {
+          state.subject = s.name; store('lastSubject', s.name);
+          state.books.forEach(function (b) { if (!b.level || (s.levels && s.levels.indexOf(b.level) < 0)) b.level = lastLevel[s.name] || ''; });
+          renderSubjects(); renderForm();
+        } }
+      }));
+    });
+  }
+
+  function renderMinutes() {
+    var box = $('minutes'); box.innerHTML = '';
+    MINUTES.forEach(function (m) {
+      box.appendChild(el('button', {
+        type: 'button', 'class': 'chip' + (state.minutes === m ? ' on' : ''), text: m + '분',
+        on: { click: function () { state.minutes = state.minutes === m ? null : m; $('minutesInput').value = ''; renderMinutes(); } }
+      }));
+    });
+  }
+
+  function renderForm() {
+    var s = subj();
+    $('timeCard').classList.toggle('hidden', !s.time);
+    $('booksCard').classList.toggle('hidden', !s.books);
+    $('booksLabel').textContent = s.label;
+    $('booksHint').classList.toggle('hidden', state.books.length < 2);
+    renderBooks();
+  }
+
+  function renderBooks() {
+    var s = subj(), box = $('books'); box.innerHTML = '';
+    if (!state.books.length) state.books.push(newBook());
+    state.books.forEach(function (b, i) {
+      var isBook = s.levels || s.pages;
+      var title = el('input', { type: 'text', placeholder: s.name === '수학' ? '내용' : s.name === '흘려듣기' ? '무엇을 들었나요?' : '책 제목', value: b.title, on: { input: function (e) { b.title = e.target.value; } } });
+      var kids = [
+        state.books.length > 1 ? el('div', { 'class': 'num', text: (i + 1) + '번째' }) : null,
+        state.books.length > 1 ? el('button', { type: 'button', 'class': 'del', 'aria-label': '이 줄 지우기', text: '×', on: { click: function () { state.books.splice(i, 1); renderForm(); } } }) : null,
+        title
+      ];
+      if (isBook) {
+        var grid = el('div', { 'class': 'grid' });
+        if (s.name === '한글책' || s.name === '영어책' || s.name === '집중듣기') {
+          grid.appendChild(el('input', { type: 'text', placeholder: '지은이 (선택)', value: b.author, on: { input: function (e) { b.author = e.target.value; } } }));
+        }
+        if (s.pages) {
+          grid.appendChild(el('input', { type: 'number', inputmode: 'numeric', min: '0', placeholder: '쪽수', value: b.pages, on: { input: function (e) { b.pages = e.target.value; } } }));
+        }
+        if (s.levels) {
+          var sel = el('select', { 'aria-label': '단계', on: { change: function (e) { b.level = e.target.value; if (b.level) { lastLevel[s.name] = b.level; store('lastLevel', lastLevel); } } } },
+            [el('option', { value: '', text: '단계 선택' })].concat(s.levels.map(function (lv) { return el('option', { value: lv, text: lv }); })));
+          sel.value = b.level || '';
+          grid.appendChild(sel);
+        }
+        kids.push(grid);
+        if (s.name !== '흘려듣기') {
+          var stars = el('div', { 'class': 'stars', role: 'group', 'aria-label': '별점' });
+          for (var k = 1; k <= 5; k++) (function (k) {
+            stars.appendChild(el('button', { type: 'button', 'aria-label': '별 ' + k + '개', 'class': b.stars.length >= k ? 'on' : '', text: '★',
+              on: { click: function () { b.stars = b.stars.length === k ? '' : new Array(k + 1).join('★'); renderBooks(); } } }));
+          })(k);
+          kids.push(el('div', { 'class': 'row', style: 'margin-top:8px' }, [el('span', { 'class': 'small', text: '재미있었나요?' }), stars]));
+        }
+      }
+      box.appendChild(el('div', { 'class': 'book' }, kids));
+    });
+  }
+
+  function save() {
+    var s = subj();
+    var date = $('date').value;
+    if (!date) return toast('날짜를 골라 주세요', true);
+    var typed = $('minutesInput').value;
+    var minutes = typed !== '' ? Number(typed) : state.minutes;
+    if (s.time && (minutes == null || isNaN(minutes))) return toast('몇 분 했는지 골라 주세요', true);
+    var memo = $('memo').value.trim();
+    var items = [];
+    if (s.books) {
+      items = state.books.filter(function (b) { return b.title.trim() || b.pages || b.stars; }).map(function (b) {
+        var t = b.title.trim(), a = b.author.trim();
+        return { title: a ? t + '(' + a + ')' : t, pages: s.pages ? b.pages : '', level: s.levels ? b.level : '', stars: s.name === '흘려듣기' ? '' : b.stars };
+      });
+    }
+    if (s.name === '메모' && !memo) return toast('메모를 적어 주세요', true);
+    if (s.name === '메모') items = [{ title: memo }];
+
+    var btn = $('save'); btn.disabled = true; btn.textContent = '저장하는 중…';
+    api({ action: 'add', date: date, subject: s.name, minutes: s.time ? minutes : '', memo: s.name === '메모' ? '' : memo, items: items })
+      .then(function (r) {
+        toast('저장했어요! (' + r.rows + '줄) 🎉');
+        state.books = [newBook()]; state.minutes = null; $('minutesInput').value = ''; $('memo').value = '';
+        renderMinutes(); renderForm(); listDirty = true;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      })
+      .catch(function (e) { toast(e.message, true); })
+      .then(function () { btn.disabled = false; btn.textContent = '저장하기'; });
+  }
+
+  // ── 기록 보기 화면 ───────────────────────────────────────
+  var listDays = 7, listDirty = true;
+  function loadList() {
+    var box = $('list');
+    box.innerHTML = ''; box.appendChild(el('div', { 'class': 'empty', text: '불러오는 중…' }));
+    api({ action: 'recent', days: listDays }).then(function (r) {
+      listDirty = false; box.innerHTML = '';
+      if (!r.days.length) { box.appendChild(el('div', { 'class': 'card empty', text: '이 기간에는 기록이 없어요.' })); return; }
+      r.days.forEach(function (d) {
+        var card = el('div', { 'class': 'card day' }, [
+          el('div', { 'class': 'row', style: 'justify-content:space-between;margin-bottom:6px' }, [
+            el('h3', { text: prettyDate(d.date) }), el('span', { 'class': 'total', text: '총 ' + hm(d.total) })
+          ])
+        ]);
+        d.sessions.forEach(function (s) {
+          var head = el('div', { 'class': 'row' }, [el('span', { 'class': 'tag', text: s.subject }),
+            s.minutes ? el('span', { 'class': 'small', text: hm(s.minutes) + (s.books.length > 1 ? ' · ' + s.books.length + '권' : '') }) : null]);
+          var ul = el('ul');
+          s.books.forEach(function (b) {
+            var meta = [b.level, b.pages ? b.pages + '쪽' : ''].filter(Boolean).join(' · ');
+            ul.appendChild(el('li', null, [b.title || '(제목 없음)', ' ',
+              b.stars ? el('span', { 'class': 'starline', text: b.stars }) : null,
+              meta ? el('span', { 'class': 'meta', text: ' ' + meta }) : null]));
+          });
+          var kids = [head]; if (s.books.length) kids.push(ul);
+          if (s.memo) kids.push(el('div', { 'class': 'small', style: 'margin-top:4px', text: '📝 ' + s.memo }));
+          card.appendChild(el('div', { 'class': 'sess' }, kids));
+        });
+        box.appendChild(card);
+      });
+    }).catch(function (e) {
+      box.innerHTML = ''; box.appendChild(el('div', { 'class': 'card empty', text: e.message }));
+    });
+  }
+
+  // ── 설정 화면 ────────────────────────────────────────────
+  function connect() {
+    var url = $('url').value.trim(), pin = $('pin').value.trim(), msg = $('connMsg');
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
+      msg.textContent = '주소는 https://script.google.com/macros/s/ 로 시작하고 /exec 로 끝나야 해요.'; return;
+    }
+    if (!pin) { msg.textContent = 'PIN 을 입력해 주세요.'; return; }
+    var btn = $('connect'); btn.disabled = true; msg.textContent = '연결하는 중…';
+    var next = { url: url, pin: pin, demo: false };
+    api({ action: 'ping' }, next).then(function (r) {
+      cfg = next; store('cfg', cfg); listDirty = true; applyMode();
+      msg.textContent = '✅ 연결됐어요: ' + r.title;
+      toast('시트와 연결됐어요!');
+      setTimeout(function () { show('add'); }, 800);
+    }).catch(function (e) { msg.textContent = '❌ ' + e.message; })
+      .then(function () { btn.disabled = false; });
+  }
+
+  function applyMode() {
+    $('demoBanner').classList.toggle('hidden', !cfg.demo);
+    $('sub').textContent = cfg.demo ? '둘러보기 모드' : '오늘 읽고 들은 것을 기록해요';
+  }
+
+  // ── 화면 전환 ────────────────────────────────────────────
+  function show(name) {
+    ['add', 'list', 'stats', 'settings'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== name); });
+    document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === name); });
+    if (name === 'list' && listDirty) loadList();
+    window.scrollTo(0, 0);
+  }
+
+  // ── 시작 ─────────────────────────────────────────────────
+  $('date').value = today(0);
+  document.querySelectorAll('[data-day]').forEach(function (b) {
+    b.addEventListener('click', function () { $('date').value = today(Number(b.getAttribute('data-day'))); });
+  });
+  $('minutesInput').addEventListener('input', function () { state.minutes = null; renderMinutes(); });
+  $('addBook').addEventListener('click', function () { state.books.push(newBook()); renderForm(); });
+  $('save').addEventListener('click', save);
+  $('connect').addEventListener('click', connect);
+  $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); listDirty = true; show('add'); toast('둘러보기 모드예요'); });
+  document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-view')); }); });
+  document.querySelectorAll('#rangeChips .chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#rangeChips .chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+      listDays = Number(b.getAttribute('data-days')); loadList();
+    });
+  });
+  $('url').value = cfg.url || ''; $('pin').value = cfg.pin || '';
+
+  state.books = [newBook()];
+  renderSubjects(); renderMinutes(); renderForm(); applyMode();
+  if (!cfg.url && !cfg.demo) show('settings');
+})();
+</script>
+</body>
+</html>
