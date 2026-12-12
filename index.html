@@ -93,6 +93,28 @@
   .banner { background: var(--accent-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
   .empty { text-align: center; color: var(--muted); padding: 30px 0; }
   .step { display: flex; gap: 10px; margin-bottom: 10px; }
+  /* 바코드·책 찾기 */
+  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet-box {
+    background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto;
+    border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .sheet-head b { font-size: 17px; }
+  #reader { width: 100%; border-radius: 12px; overflow: hidden; background: #000; min-height: 220px; margin: 12px 0 8px; }
+  #reader video { width: 100% !important; display: block; }
+  .scanline { font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+  .thumb { width: 44px; height: 62px; object-fit: cover; border-radius: 4px; background: var(--chip); flex: 0 0 auto; border: 1px solid var(--line); }
+  .thumb-s { width: 28px; height: 40px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 8px; border: 1px solid var(--line); background: var(--chip); }
+  .titlerow { display: flex; gap: 8px; align-items: center; }
+  .iconbtn { flex: 0 0 auto; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 10px; width: 44px; height: 44px; font-size: 18px; cursor: pointer; }
+  .result {
+    display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line);
+    background: var(--bg); border-radius: 12px; padding: 8px; margin-top: 8px; font: inherit; color: var(--ink); cursor: pointer;
+  }
+  .result .t { font-weight: 700; font-size: 15px; }
+  .scanbtn { margin-bottom: 12px; }
+  .sess li { list-style: none; margin-left: -18px; padding: 2px 0; }
   /* 통계 */
   .pager { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .pager b { font-size: 17px; }
@@ -166,6 +188,7 @@
 
     <div class="card" id="booksCard">
       <p class="label" id="booksLabel">읽은 책</p>
+      <button class="btn scanbtn" type="button" id="scanBtn">📷 바코드로 책 넣기</button>
       <div id="books"></div>
       <button class="btn ghost" type="button" id="addBook">＋ 한 권 더 추가</button>
       <p class="small" id="booksHint" style="margin:8px 0 0">시간은 첫 줄에만 적혀요. 시트에 적던 방식과 같아요.</p>
@@ -220,6 +243,32 @@
     <p class="small">주소와 PIN은 이 휴대폰 안에만 저장돼요.</p>
   </section>
 </main>
+
+<!-- 바코드 찍기 -->
+<div id="scanner" class="sheet hidden" role="dialog" aria-label="바코드 찍기">
+  <div class="sheet-box">
+    <div class="sheet-head"><b>📷 바코드 찍기</b><button class="chip on" type="button" id="scanClose">다 했어요</button></div>
+    <div id="reader"></div>
+    <p class="small" id="scanMsg" style="margin:0 0 10px">책 뒷면 바코드(978… 또는 979…)를 네모 안에 맞춰 주세요. 여러 권을 이어서 찍어도 돼요.</p>
+    <div class="row">
+      <input type="text" id="isbnInput" inputmode="numeric" placeholder="바코드 아래 숫자 직접 입력" style="flex:1">
+      <button class="chip" type="button" id="isbnGo">찾기</button>
+    </div>
+    <div id="scanList" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<!-- 제목으로 찾기 -->
+<div id="searchSheet" class="sheet hidden" role="dialog" aria-label="제목으로 책 찾기">
+  <div class="sheet-box">
+    <div class="sheet-head"><b>🔍 제목으로 책 찾기</b><button class="chip" type="button" id="searchClose">닫기</button></div>
+    <div class="row" style="margin-top:12px">
+      <input type="search" id="searchInput" placeholder="책 제목" style="flex:1">
+      <button class="chip on" type="button" id="searchGo">찾기</button>
+    </div>
+    <div id="searchList"></div>
+  </div>
+</div>
 
 <nav>
   <button type="button" data-view="add" class="on"><span class="ic">✏️</span>기록하기</button>
@@ -328,6 +377,13 @@
     demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
   }
 
+  // 둘러보기용 가짜 책 (표지는 색깔 그림)
+  function demoBook(title, isbn) {
+    var hue = (Number(isbn.slice(-3)) * 47) % 360;
+    var svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="hsl(' + hue + ',55%,55%)"/><rect x="10" y="18" width="60" height="8" rx="2" fill="#fff" opacity=".8"/><rect x="10" y="32" width="40" height="6" rx="2" fill="#fff" opacity=".6"/><circle cx="40" cy="78" r="16" fill="#fff" opacity=".35"/></svg>';
+    return { title: title, author: '예시 지은이', publisher: '예시 출판사', cover: 'data:image/svg+xml,' + encodeURIComponent(svgText), isbn: isbn, pages: 32, source: '둘러보기' };
+  }
+
   function demoApi(p) {
     return new Promise(function (res) {
       setTimeout(function () {
@@ -355,6 +411,8 @@
           day.total += Number(p.minutes) || 0;
           return res({ ok: true, rows: Math.max(1, p.items.length) });
         }
+        if (p.action === 'isbn') return res({ ok: true, book: demoBook('예시 책 ' + p.isbn.slice(-4), p.isbn) });
+        if (p.action === 'search') return res({ ok: true, books: [1, 2, 3].map(function (n) { return demoBook(p.query + ' ' + n + '권', '97900000000' + n + '0'); }) });
         res({ ok: false, error: '?' });
       }, 350);
     });
@@ -362,7 +420,7 @@
 
   // ── 기록하기 화면 ────────────────────────────────────────
   function newBook() {
-    return { title: '', author: '', pages: '', level: lastLevel[state.subject] || '', stars: '' };
+    return { title: '', author: '', pages: '', level: lastLevel[state.subject] || '', stars: '', isbn: '', cover: '' };
   }
 
   function renderSubjects() {
@@ -395,6 +453,7 @@
     $('booksCard').classList.toggle('hidden', !s.books);
     $('booksLabel').textContent = s.label;
     $('booksHint').classList.toggle('hidden', state.books.length < 2);
+    $('scanBtn').classList.toggle('hidden', LOOKUP_SUBJ.indexOf(s.name) < 0);
     renderBooks();
   }
 
@@ -403,7 +462,13 @@
     if (!state.books.length) state.books.push(newBook());
     state.books.forEach(function (b, i) {
       var isBook = s.levels || s.pages;
-      var title = el('input', { type: 'text', placeholder: s.name === '수학' ? '내용' : s.name === '흘려듣기' ? '무엇을 들었나요?' : '책 제목', value: b.title, on: { input: function (e) { b.title = e.target.value; } } });
+      var titleInput = el('input', { type: 'text', placeholder: s.name === '수학' ? '내용' : s.name === '흘려듣기' ? '무엇을 들었나요?' : '책 제목', value: b.title, on: { input: function (e) { b.title = e.target.value; } } });
+      var canLookup = LOOKUP_SUBJ.indexOf(s.name) >= 0;
+      var title = el('div', { 'class': 'titlerow' }, [
+        canLookup && b.cover ? el('img', { 'class': 'thumb', src: b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
+        titleInput,
+        canLookup ? el('button', { type: 'button', 'class': 'iconbtn', 'aria-label': '제목으로 책 찾기', text: '🔍', on: { click: function () { openSearch(i); } } }) : null
+      ]);
       var kids = [
         state.books.length > 1 ? el('div', { 'class': 'num', text: (i + 1) + '번째' }) : null,
         state.books.length > 1 ? el('button', { type: 'button', 'class': 'del', 'aria-label': '이 줄 지우기', text: '×', on: { click: function () { state.books.splice(i, 1); renderForm(); } } }) : null,
@@ -449,7 +514,9 @@
     if (s.books) {
       items = state.books.filter(function (b) { return b.title.trim() || b.pages || b.stars; }).map(function (b) {
         var t = b.title.trim(), a = b.author.trim();
-        return { title: a ? t + '(' + a + ')' : t, pages: s.pages ? b.pages : '', level: s.levels ? b.level : '', stars: s.name === '흘려듣기' ? '' : b.stars };
+        var look = LOOKUP_SUBJ.indexOf(s.name) >= 0;
+        return { title: a ? t + '(' + a + ')' : t, pages: s.pages ? b.pages : '', level: s.levels ? b.level : '', stars: s.name === '흘려듣기' ? '' : b.stars,
+          isbn: look ? b.isbn : '', cover: look ? b.cover : '' };
       });
     }
     if (s.name === '메모' && !memo) return toast('메모를 적어 주세요', true);
@@ -487,7 +554,7 @@
           var ul = el('ul');
           s.books.forEach(function (b) {
             var meta = [b.level, b.pages ? b.pages + '쪽' : ''].filter(Boolean).join(' · ');
-            ul.appendChild(el('li', null, [b.title || '(제목 없음)', ' ',
+            ul.appendChild(el('li', null, [b.cover ? el('img', { 'class': 'thumb-s', src: b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null, b.title || '(제목 없음)', ' ',
               b.stars ? el('span', { 'class': 'starline', text: b.stars }) : null,
               meta ? el('span', { 'class': 'meta', text: ' ' + meta }) : null]));
           });
@@ -500,6 +567,113 @@
     }).catch(function (e) {
       box.innerHTML = ''; box.appendChild(el('div', { 'class': 'card empty', text: e.message }));
     });
+  }
+
+  // ── 바코드 찍기 · 제목으로 찾기 ─────────────────────────────
+  var LOOKUP_SUBJ = ['한글책', '집중듣기', '영어책'];
+  var SCAN_LIB = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+  var scanner = null, libPromise = null, seenCodes = {}, lastBadHint = 0;
+
+  function loadScanLib() {
+    if (window.Html5Qrcode) return Promise.resolve();
+    if (!libPromise) libPromise = new Promise(function (ok, fail) {
+      var sc = document.createElement('script'); sc.src = SCAN_LIB; sc.async = true;
+      sc.onload = ok; sc.onerror = function () { libPromise = null; fail(new Error('바코드 기능을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.')); };
+      document.head.appendChild(sc);
+    });
+    return libPromise;
+  }
+
+  // 찾은 책 정보를 빈 칸(또는 새 칸)에 넣기
+  function applyBook(info, index) {
+    var s = subj(), b;
+    if (index != null) b = state.books[index];
+    else {
+      b = state.books.filter(function (x) { return !x.title.trim() && !x.isbn; })[0];
+      if (!b) { b = newBook(); state.books.push(b); }
+    }
+    b.title = info.title || b.title; b.author = info.author || '';
+    b.cover = info.cover || ''; b.isbn = info.isbn || '';
+    if (s.pages && info.pages && !b.pages) b.pages = String(info.pages);
+    renderForm();
+  }
+
+  function scanLine(text, cover) {
+    var line = el('div', { 'class': 'scanline' }, [cover ? el('img', { 'class': 'thumb-s', src: cover, alt: '', referrerpolicy: 'no-referrer' }) : null, el('span', { text: text })]);
+    var list = $('scanList'); list.insertBefore(line, list.firstChild);
+    return line;
+  }
+
+  function lookupIsbn(isbn) {
+    if (seenCodes[isbn]) return;
+    seenCodes[isbn] = true;
+    if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+    var line = scanLine('⏳ ' + isbn + ' 찾는 중…');
+    api({ action: 'isbn', isbn: isbn }).then(function (r) {
+      line.remove();
+      if (r.book) { applyBook(r.book); scanLine('✅ ' + r.book.title + (r.book.author ? ' · ' + r.book.author : ''), r.book.cover); }
+      else { applyBook({ title: '', isbn: isbn }); scanLine('❓ ' + isbn + ' — 책 정보를 찾지 못했어요. 제목을 직접 적어 주세요.'); }
+    }).catch(function (e) { line.remove(); delete seenCodes[isbn]; scanLine('⚠️ ' + e.message); });
+  }
+
+  function onScan(text) {
+    var code = String(text).replace(/\D/g, '');
+    if (/^97[89]\d{10}$/.test(code)) return lookupIsbn(code);
+    if (Date.now() - lastBadHint > 3000) { lastBadHint = Date.now(); $('scanMsg').textContent = '책 바코드가 아니에요. 978 또는 979로 시작하는 바코드를 찍어 주세요.'; }
+  }
+
+  function openScanner() {
+    seenCodes = {}; $('scanList').innerHTML = ''; $('isbnInput').value = '';
+    $('scanMsg').textContent = '책 뒷면 바코드(978… 또는 979…)를 네모 안에 맞춰 주세요. 여러 권을 이어서 찍어도 돼요.';
+    $('scanner').classList.remove('hidden');
+    loadScanLib().then(function () {
+      scanner = new window.Html5Qrcode('reader', {
+        verbose: false,
+        formatsToSupport: [window.Html5QrcodeSupportedFormats.EAN_13],
+        useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+      });
+      return scanner.start({ facingMode: 'environment' }, {
+        fps: 10,
+        qrbox: function (w, h) { return { width: Math.floor(Math.min(w * 0.86, 330)), height: Math.floor(Math.min(h * 0.5, 150)) }; }
+      }, onScan, function () {});
+    }).catch(function (e) {
+      var msg = String(e && (e.message || e) || '');
+      $('scanMsg').textContent = /Permission|NotAllowed|권한/i.test(msg)
+        ? '카메라 사용이 허용되지 않았어요. 휴대폰 설정에서 브라우저의 카메라를 허용하거나, 아래에 숫자를 직접 입력해 주세요.'
+        : (/불러오지/.test(msg) ? msg : '카메라를 켤 수 없어요. 아래에 바코드 숫자를 직접 입력해도 돼요.');
+    });
+  }
+
+  function closeScanner() {
+    $('scanner').classList.add('hidden');
+    if (scanner) {
+      var sc = scanner; scanner = null;
+      Promise.resolve(sc.isScanning ? sc.stop() : null).catch(function () {}).then(function () { try { sc.clear(); } catch (e) {} });
+    }
+  }
+
+  var searchIndex = null;
+  function openSearch(i) {
+    searchIndex = i;
+    $('searchInput').value = state.books[i] ? state.books[i].title : '';
+    $('searchList').innerHTML = '';
+    $('searchSheet').classList.remove('hidden');
+    if ($('searchInput').value.trim()) runSearch(); else $('searchInput').focus();
+  }
+  function runSearch() {
+    var q = $('searchInput').value.trim(), list = $('searchList');
+    if (!q) return;
+    list.innerHTML = ''; list.appendChild(el('p', { 'class': 'small', text: '찾는 중…' }));
+    api({ action: 'search', query: q, target: state.subject === '한글책' ? 'Book' : 'Foreign' }).then(function (r) {
+      list.innerHTML = '';
+      if (!r.books.length) { list.appendChild(el('p', { 'class': 'small', text: '찾지 못했어요. 제목을 조금 짧게 적어 보세요.' })); return; }
+      r.books.forEach(function (bk) {
+        list.appendChild(el('button', { type: 'button', 'class': 'result', on: { click: function () { applyBook(bk, searchIndex); $('searchSheet').classList.add('hidden'); toast('책 정보를 넣었어요'); } } }, [
+          bk.cover ? el('img', { 'class': 'thumb', src: bk.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('div', { 'class': 'thumb' }),
+          el('div', null, [el('div', { 'class': 't', text: bk.title }), el('div', { 'class': 'small', text: [bk.author, bk.publisher].filter(Boolean).join(' · ') })])
+        ]));
+      });
+    }).catch(function (e) { list.innerHTML = ''; list.appendChild(el('p', { 'class': 'small', text: e.message })); });
   }
 
   // ── 통계 화면 ────────────────────────────────────────────
@@ -747,6 +921,16 @@
   $('minutesInput').addEventListener('input', function () { state.minutes = null; renderMinutes(); });
   $('addBook').addEventListener('click', function () { state.books.push(newBook()); renderForm(); });
   $('save').addEventListener('click', save);
+  $('scanBtn').addEventListener('click', openScanner);
+  $('scanClose').addEventListener('click', closeScanner);
+  $('isbnGo').addEventListener('click', function () {
+    var v = $('isbnInput').value.replace(/[^0-9Xx]/g, '');
+    if (!/^(\d{13}|\d{9}[\dXx])$/.test(v)) { $('scanMsg').textContent = '바코드 아래 숫자 13자리를 적어 주세요.'; return; }
+    $('isbnInput').value = ''; lookupIsbn(v.toUpperCase());
+  });
+  $('searchClose').addEventListener('click', function () { $('searchSheet').classList.add('hidden'); });
+  $('searchGo').addEventListener('click', runSearch);
+  $('searchInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') runSearch(); });
   $('connect').addEventListener('click', connect);
   $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); listDirty = true; statDirty = true; show('add'); toast('둘러보기 모드예요'); });
   document.querySelectorAll('#statTabs .chip').forEach(function (b) {
