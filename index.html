@@ -575,6 +575,21 @@
     });
     return l.slice(0, FAV_MAX);
   }
+  // ── 예전에 적은 쪽수 기억하기 (같은 책을 또 읽으면 쪽수를 저절로) ──────
+  var pageMemo = load('pageMemo', {});
+  function memoKey(t) { return normFull(cleanTitle(t)); }
+  function buildPageMemo(rows) {
+    if (cfg.demo) return;
+    var m = {}, day = {};
+    (rows || []).forEach(function (r) {
+      if (!r[7] || !(r[4] > 0)) return;
+      var k = memoKey(r[7]); if (!k) return;
+      if (!day[k] || r[0] >= day[k]) { m[k] = r[4]; day[k] = r[0]; }
+    });
+    pageMemo = m; store('pageMemo', m);
+  }
+  function memoPages(t) { var k = memoKey(t); return k ? pageMemo[k] || 0 : 0; }
+
   function loadFav() {
     if (!cfg.url || cfg.demo || favLoading || (favSaved && Date.now() - favSaved.at < 24 * 3600e3)) return;
     favLoading = true;
@@ -663,6 +678,12 @@
         var m = s.levels ? findLevel(s.name, b.title) : null;
         if (m) { useLevel(b, m, s); if (sel) sel.value = b.level; if (pagesInput && b.pages) pagesInput.value = b.pages; }
         else if (b.autoLevel) { b.level = lastLevel[s.name] || ''; b.autoLevel = false; if (sel) sel.value = b.level; }
+        if (s.pages) {
+          var mp = memoPages(b.title);
+          if (mp && (!b.pages || b.autoPages)) { b.pages = String(mp); b.autoPages = true; }
+          else if (!mp && b.autoPages) { b.pages = ''; b.autoPages = false; }
+          if (pagesInput) pagesInput.value = b.pages;
+        }
         showHint(m);
       }
       function fillSugg() {
@@ -698,7 +719,7 @@
           grid.appendChild(el('input', { type: 'text', placeholder: '지은이 (선택)', value: b.author, on: { input: function (e) { b.author = e.target.value; } } }));
         }
         if (s.pages) {
-          pagesInput = el('input', { type: 'number', inputmode: 'numeric', min: '0', placeholder: '쪽수', value: b.pages, on: { input: function (e) { b.pages = e.target.value; } } });
+          pagesInput = el('input', { type: 'number', inputmode: 'numeric', min: '0', placeholder: '쪽수', value: b.pages, on: { input: function (e) { b.pages = e.target.value; b.autoPages = false; } } });
           grid.appendChild(pagesInput);
         }
         if (s.levels) {
@@ -825,6 +846,7 @@
     if (s.pages && info.pages && !b.pages) b.pages = String(info.pages);
     var m = s.levels ? findLevel(s.name, b.title) : null;
     if (m) useLevel(b, m, s);
+    if (s.pages && !b.pages && memoPages(b.title)) b.pages = String(memoPages(b.title));
     renderForm();
   }
 
@@ -1149,7 +1171,7 @@
       });
   }
 
-  function gotAll(r) { statRows = r.rows || []; statDirty = false; favFromRows(statRows); }
+  function gotAll(r) { statRows = r.rows || []; statDirty = false; favFromRows(statRows); buildPageMemo(statRows); }
 
   // ── 상장 (목표) ──────────────────────────────────────────
   // 한글책·영어책 쪽수가 1만 쪽을 넘을 때마다 상장 (기준은 여기서 바꾸면 돼요)
