@@ -85,7 +85,7 @@
   .toast {
     position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px;
-    z-index: 10; max-width: calc(100% - 32px); text-align: center; transition: opacity .25s;
+    z-index: 10; max-width: calc(100% - 32px); text-align: center; transition: opacity .25s; pointer-events: none;
   }
   .toast.err { background: var(--danger); color: #fff; }
   .day h3 { margin: 0; font-size: 17px; }
@@ -213,6 +213,30 @@
     #report tr { break-inside: avoid; }
     #report .bar { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   }
+  /* 기록 수정 · 지우기 */
+  .sess-head { display: flex; align-items: center; gap: 8px; }
+  .sess-head .grow { flex: 1; min-width: 0; }
+  .sess-act { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 8px; font: inherit; font-size: 13px; padding: 4px 9px; cursor: pointer; flex: 0 0 auto; }
+  .sess-act.del { color: var(--danger); }
+  .editbar { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 14px; }
+  .editbar span { flex: 1; min-width: 0; }
+  /* 달력 */
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal .wd { text-align: center; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+  .cal .wd.sun, .cal .day-btn.sun .dn { color: var(--danger); }
+  .cal .day-btn {
+    border: 1px solid transparent; background: none; border-radius: 10px; min-height: 50px; padding: 4px 0 3px; font: inherit; color: var(--ink);
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px;
+  }
+  .cal .day-btn .dn { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .cal .day-btn .dm { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cal .day-btn.l1 { background: var(--accent-soft); }
+  .cal .day-btn.l2 { background: color-mix(in srgb, var(--accent) 35%, var(--card)); }
+  .cal .day-btn.l3 { background: color-mix(in srgb, var(--accent) 60%, var(--card)); }
+  .cal .day-btn.l3 .dm, .cal .day-btn.l3 .dn { color: var(--ink); font-weight: 700; }
+  .cal .day-btn.today .dn { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+  .cal .day-btn.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .cal .day-btn:disabled { cursor: default; opacity: .35; }
   .step > b { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
 </style>
 </head>
@@ -227,6 +251,7 @@
 
   <!-- 기록하기 -->
   <section id="view-add">
+    <div id="editBar" class="editbar hidden"><span id="editText">기록을 수정하는 중이에요</span><button class="chip" type="button" id="editCancel">수정 취소</button></div>
     <div class="card">
       <p class="label">날짜</p>
       <div class="row">
@@ -269,7 +294,8 @@
   <section id="view-list" class="hidden">
     <div class="row" style="margin-bottom:12px">
       <div class="chips" id="rangeChips">
-        <button class="chip on" type="button" data-days="7">최근 7일</button>
+        <button class="chip on" type="button" data-days="cal">📅 달력</button>
+        <button class="chip" type="button" data-days="7">최근 7일</button>
         <button class="chip" type="button" data-days="14">14일</button>
         <button class="chip" type="button" data-days="31">한 달</button>
       </div>
@@ -382,7 +408,7 @@
   var lastMode = load('lastMode', '');
   if (lastMode === '엄마가 읽어줌') lastMode = '엄마품독서';
   var lastModes = load('lastModes', { '한글책': lastMode });
-  var state = { subject: load('lastSubject', '한글책'), minutes: null, books: [] };
+  var state = { subject: load('lastSubject', '한글책'), minutes: null, books: [], edit: null };
 
   var $ = function (id) { return document.getElementById(id); };
   function el(tag, attrs, kids) {
@@ -457,6 +483,7 @@
       if (rnd(10) < 7) add('수학', 5 + rnd(2) * 5, 1, '', false);
       demoDays.push({ date: key, total: total, sessions: sessions });
     }
+    demoDays.forEach(demoTotal);
     demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
   }
 
@@ -465,6 +492,26 @@
     var hue = (Number(isbn.slice(-3)) * 47) % 360;
     var svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="hsl(' + hue + ',55%,55%)"/><rect x="10" y="18" width="60" height="8" rx="2" fill="#fff" opacity=".8"/><rect x="10" y="32" width="40" height="6" rx="2" fill="#fff" opacity=".6"/><circle cx="40" cy="78" r="16" fill="#fff" opacity=".35"/></svg>';
     return { title: title, author: '예시 지은이', publisher: '예시 출판사', cover: 'data:image/svg+xml,' + encodeURIComponent(svgText), isbn: isbn, pages: 32, source: '둘러보기' };
+  }
+
+  // 둘러보기: 기록마다 번호를 붙여서 수정·지우기를 흉내 내요
+  var demoId = 0;
+  function demoTotal(day) {
+    day.total = 0;
+    day.sessions.forEach(function (s) { s.row = s.row || ++demoId; s.count = 1; s.sig = 'demo'; s.timed = s.subject !== '메모'; day.total += Number(s.minutes) || 0; });
+  }
+  function demoFind(row) {
+    for (var i = 0; i < demoDays.length; i++) {
+      for (var j = 0; j < demoDays[i].sessions.length; j++) if (demoDays[i].sessions[j].row === row) return { day: demoDays[i], i: j };
+    }
+    return null;
+  }
+  function demoAdd(p, at) {
+    var day = demoDays.filter(function (d) { return d.date === p.date; })[0];
+    if (!day) { day = { date: p.date, total: 0, sessions: [] }; demoDays.push(day); demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
+    var s = { subject: p.subject, minutes: Number(p.minutes) || 0, memo: p.memo, books: p.items.filter(function (b) { return b.title; }) };
+    if (at != null) day.sessions.splice(at, 0, s); else day.sessions.push(s);
+    demoTotal(day);
   }
 
   function demoApi(p) {
@@ -488,12 +535,14 @@
           return res({ ok: true, rows: rows });
         }
         if (p.action === 'range') return res({ ok: true, days: demoDays.filter(function (d) { return d.date >= p.from && d.date <= p.to; }) });
-        if (p.action === 'add') {
-          var day = demoDays.filter(function (d) { return d.date === p.date; })[0];
-          if (!day) { day = { date: p.date, total: 0, sessions: [] }; demoDays.push(day); demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
-          day.sessions.push({ subject: p.subject, minutes: Number(p.minutes) || 0, memo: p.memo, books: p.items.filter(function (b) { return b.title; }) });
-          day.total += Number(p.minutes) || 0;
-          return res({ ok: true, rows: Math.max(1, p.items.length) });
+        if (p.action === 'add') { demoAdd(p); return res({ ok: true, rows: Math.max(1, p.items.length) }); }
+        if (p.action === 'update' || p.action === 'delete') {
+          var hit = demoFind(p.row);
+          if (!hit) return res({ ok: false, error: '수정할 기록을 찾지 못했어요.' });
+          hit.day.sessions.splice(hit.i, 1); demoTotal(hit.day);
+          if (!hit.day.sessions.length) demoDays.splice(demoDays.indexOf(hit.day), 1);
+          if (p.action === 'update') demoAdd(p, hit.day.date === p.date && hit.day.sessions.length ? hit.i : null);
+          return res({ ok: true, rows: Math.max(1, (p.items || []).length) });
         }
         if (p.action === 'isbn') return res({ ok: true, book: demoBook('예시 책 ' + p.isbn.slice(-4), p.isbn) });
         if (p.action === 'search') return res({ ok: true, books: [1, 2, 3].map(function (n) { return demoBook(p.query + ' ' + n + '권', '97900000000' + n + '0'); }) });
@@ -769,7 +818,9 @@
     if (s.books && state.books.some(function (b) { return b.loading; })) return toast('책 정보를 찾는 중이에요. 잠깐만 기다려 주세요', true);
     var typed = $('minutesInput').value;
     var minutes = typed !== '' ? Number(typed) : state.minutes;
-    if (s.time && (minutes == null || isNaN(minutes))) return toast('몇 분 했는지 골라 주세요', true);
+    // 수정할 때: 원래 시간이 비어 있던 기록은 그대로 비워 둘 수 있어요
+    if (s.time && (minutes == null || isNaN(minutes)) && !(state.edit && !state.edit.timed)) return toast('몇 분 했는지 골라 주세요', true);
+    if (minutes == null || isNaN(minutes)) minutes = '';
     var memo = $('memo').value.trim();
     var items = [];
     if (s.books) {
@@ -784,51 +835,178 @@
     if (s.name === '메모') items = [{ title: memo }];
 
     var btn = $('save'); btn.disabled = true; btn.textContent = '저장하는 중…';
-    api({ action: 'add', date: date, subject: s.name, minutes: s.time ? minutes : '', memo: s.name === '메모' ? '' : memo, items: items })
+    var ed = state.edit;
+    var payload = { action: ed ? 'update' : 'add', date: date, subject: s.name, minutes: s.time ? minutes : '', memo: s.name === '메모' ? '' : memo, items: items };
+    if (ed) { payload.row = ed.row; payload.count = ed.count; payload.sig = ed.sig; }
+    api(payload)
       .then(function (r) {
-        toast('저장했어요! (' + r.rows + '줄) 🎉');
-        state.books = [newBook()]; state.minutes = null; $('minutesInput').value = ''; $('memo').value = '';
-        renderMinutes(); renderForm(); listDirty = true; statDirty = true;
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast(ed ? '수정했어요! ✏️' : '저장했어요! (' + r.rows + '줄) 🎉');
+        markChanged();
+        resetForm();
+        if (ed) { calSel = date; calMonth = date.slice(0, 7); show('list'); }
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
         refreshAndCelebrate();
       })
-      .catch(function (e) { toast(e.message, true); })
-      .then(function () { btn.disabled = false; btn.textContent = '저장하기'; });
+      .catch(function (e) { toast(friendlyErr(e), true); })
+      .then(function () { btn.disabled = false; renderEditBar(); });
+  }
+
+  function friendlyErr(e) {
+    return /알 수 없는 요청/.test(e.message) ? '연결 다리(앱스 스크립트) 코드를 새 버전으로 바꿔 주세요.' : e.message;
+  }
+  // 시트가 바뀌면 화면에 보관해 둔 기록을 모두 다시 불러와요 (줄 번호가 달라지므로)
+  function markChanged() { listDirty = true; statDirty = true; calCache = {}; }
+  function resetForm() {
+    state.edit = null;
+    state.books = [newBook()]; state.minutes = null; $('minutesInput').value = ''; $('memo').value = '';
+    renderSubjects(); renderMinutes(); renderForm(); renderEditBar();
+  }
+
+  // ── 기록 수정 · 지우기 ─────────────────────────────────
+  function renderEditBar() {
+    var ed = state.edit;
+    $('editBar').classList.toggle('hidden', !ed);
+    if (ed) $('editText').textContent = '✏️ ' + prettyDate(ed.date) + ' ' + ed.subject + ' 기록을 수정하는 중이에요. 다 수정하면 아래 [수정 내용 저장]을 눌러 주세요.';
+    $('save').textContent = ed ? '수정 내용 저장' : '저장하기';
+  }
+  // 기록 보기에서 [수정]을 누르면 기록하기 화면에 그 기록을 채워 넣어요
+  function startEdit(day, sess) {
+    state.edit = { row: sess.row, count: sess.count, sig: sess.sig, date: day.date, subject: sess.subject, timed: sess.timed !== false };
+    state.subject = sess.subject;
+    $('date').value = day.date;
+    var m = Number(sess.minutes) || 0;
+    state.minutes = MINUTES.indexOf(m) >= 0 ? m : null;
+    $('minutesInput').value = state.minutes == null && (m || state.edit.timed) ? String(m) : '';
+    if (sess.subject === '메모') {
+      $('memo').value = sess.books.map(function (b) { return b.title; }).filter(Boolean).join(' / ');
+      state.books = [newBook()];
+    } else {
+      $('memo').value = sess.memo || '';
+      state.books = sess.books.map(function (b) {
+        return { title: b.title || '', author: '', pages: b.pages ? String(b.pages) : '', level: b.level || '', stars: b.stars || '',
+          isbn: b.isbn || '', cover: b.cover || '', readMode: b.readMode || '' };
+      });
+      if (!state.books.length) state.books = [newBook()];
+    }
+    renderSubjects(); renderMinutes(); renderForm(); renderEditBar();
+    show('add');
+  }
+  function deleteSession(day, sess) {
+    var what = prettyDate(day.date) + ' ' + sess.subject + (sess.minutes ? ' ' + hm(sess.minutes) : '') + (sess.books.length ? ' (' + sess.books.length + '권)' : '');
+    if (!window.confirm(what + ' 기록을 지울까요?\n구글 시트에서도 지워지고, 되돌릴 수 없어요.')) return;
+    api({ action: 'delete', row: sess.row, count: sess.count, sig: sess.sig }).then(function () {
+      toast('지웠어요 🗑️');
+      if (state.edit && state.edit.row === sess.row) resetForm();
+      markChanged(); reloadList(); refreshAndCelebrate();
+    }).catch(function (e) { toast(friendlyErr(e), true); });
   }
 
   // ── 기록 보기 화면 ───────────────────────────────────────
-  var listDays = 7, listDirty = true;
+  var listDays = 'cal', listDirty = true;
+  function reloadList() { if (listDays === 'cal') loadCal(); else loadList(); }
+
+  // 하루치 기록 카드. 기록마다 [수정] [지우기] 버튼이 있어요.
+  function dayCard(d) {
+    var card = el('div', { 'class': 'card day' }, [
+      el('div', { 'class': 'row', style: 'justify-content:space-between;margin-bottom:6px' }, [
+        el('h3', { text: prettyDate(d.date) }), el('span', { 'class': 'total', text: '총 ' + hm(d.total) })
+      ])
+    ]);
+    d.sessions.forEach(function (s) {
+      var canEdit = s.row && s.sig;
+      var head = el('div', { 'class': 'sess-head' }, [
+        el('div', { 'class': 'row grow' }, [el('span', { 'class': 'tag', text: s.subject }),
+          s.minutes ? el('span', { 'class': 'small', text: hm(s.minutes) + (s.books.length > 1 ? ' · ' + s.books.length + '권' : '') }) : null]),
+        canEdit ? el('button', { type: 'button', 'class': 'sess-act', 'aria-label': s.subject + ' 기록 수정', text: '✏️ 수정', on: { click: function () { startEdit(d, s); } } }) : null,
+        canEdit ? el('button', { type: 'button', 'class': 'sess-act del', 'aria-label': s.subject + ' 기록 지우기', text: '🗑️', on: { click: function () { deleteSession(d, s); } } }) : null
+      ]);
+      var ul = el('ul');
+      s.books.forEach(function (b) {
+        var meta = [b.readMode, b.level, b.pages ? b.pages + '쪽' : ''].filter(Boolean).join(' · ');
+        ul.appendChild(el('li', null, [b.cover ? el('img', { 'class': 'thumb-s', src: b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null, b.title || '(제목 없음)', ' ',
+          b.stars ? el('span', { 'class': 'starline', text: b.stars }) : null,
+          meta ? el('span', { 'class': 'meta', text: ' ' + meta }) : null]));
+      });
+      var kids = [head]; if (s.books.length) kids.push(ul);
+      if (s.memo) kids.push(el('div', { 'class': 'small', style: 'margin-top:4px', text: '📝 ' + s.memo }));
+      card.appendChild(el('div', { 'class': 'sess' }, kids));
+    });
+    if (d.sessions.some(function (s) { return !s.row; })) {
+      card.appendChild(el('p', { 'class': 'small', style: 'margin:8px 0 0', text: '수정·지우기 버튼은 연결 다리 코드를 새 버전으로 바꾸면 보여요.' }));
+    }
+    return card;
+  }
+
   function loadList() {
     var box = $('list');
     box.innerHTML = ''; box.appendChild(el('div', { 'class': 'empty', text: '불러오는 중…' }));
     api({ action: 'recent', days: listDays }).then(function (r) {
       listDirty = false; box.innerHTML = '';
       if (!r.days.length) { box.appendChild(el('div', { 'class': 'card empty', text: '이 기간에는 기록이 없어요.' })); return; }
-      r.days.forEach(function (d) {
-        var card = el('div', { 'class': 'card day' }, [
-          el('div', { 'class': 'row', style: 'justify-content:space-between;margin-bottom:6px' }, [
-            el('h3', { text: prettyDate(d.date) }), el('span', { 'class': 'total', text: '총 ' + hm(d.total) })
-          ])
-        ]);
-        d.sessions.forEach(function (s) {
-          var head = el('div', { 'class': 'row' }, [el('span', { 'class': 'tag', text: s.subject }),
-            s.minutes ? el('span', { 'class': 'small', text: hm(s.minutes) + (s.books.length > 1 ? ' · ' + s.books.length + '권' : '') }) : null]);
-          var ul = el('ul');
-          s.books.forEach(function (b) {
-            var meta = [b.readMode, b.level, b.pages ? b.pages + '쪽' : ''].filter(Boolean).join(' · ');
-            ul.appendChild(el('li', null, [b.cover ? el('img', { 'class': 'thumb-s', src: b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null, b.title || '(제목 없음)', ' ',
-              b.stars ? el('span', { 'class': 'starline', text: b.stars }) : null,
-              meta ? el('span', { 'class': 'meta', text: ' ' + meta }) : null]));
-          });
-          var kids = [head]; if (s.books.length) kids.push(ul);
-          if (s.memo) kids.push(el('div', { 'class': 'small', style: 'margin-top:4px', text: '📝 ' + s.memo }));
-          card.appendChild(el('div', { 'class': 'sess' }, kids));
-        });
-        box.appendChild(card);
-      });
+      r.days.forEach(function (d) { box.appendChild(dayCard(d)); });
     }).catch(function (e) {
       box.innerHTML = ''; box.appendChild(el('div', { 'class': 'card empty', text: e.message }));
     });
+  }
+
+  // ── 달력 ─────────────────────────────────────────────────
+  // 한 달 기록을 달력으로 보여 주고, 날짜를 누르면 그날 기록이 아래에 나와요.
+  var calMonth = today(0).slice(0, 7), calSel = today(0), calCache = {}, calSeq = 0;
+  function calShort(min) { min = Math.round(min); var h = Math.floor(min / 60), m = min % 60; return h ? h + ':' + pad(m) : m + '분'; }
+  function loadCal() {
+    var box = $('list'), mk = calMonth, seq = ++calSeq;
+    var p = mk.split('-').map(Number), nDays = new Date(p[0], p[1], 0).getDate();
+    if (calCache[mk]) { listDirty = false; return renderCal(); }
+    box.innerHTML = ''; box.appendChild(el('div', { 'class': 'empty', text: '불러오는 중…' }));
+    api({ action: 'range', from: mk + '-01', to: mk + '-' + pad(nDays) }).then(function (r) {
+      var byDate = {};
+      r.days.forEach(function (d) { byDate[d.date] = d; });
+      calCache[mk] = byDate; listDirty = false;
+      if (seq === calSeq) renderCal();
+    }).catch(function (e) {
+      if (seq !== calSeq) return;
+      box.innerHTML = ''; box.appendChild(el('div', { 'class': 'card empty', text: friendlyErr(e) }));
+    });
+  }
+  function renderCal() {
+    var box = $('list'), mk = calMonth, byDate = calCache[mk] || {};
+    var p = mk.split('-').map(Number), nDays = new Date(p[0], p[1], 0).getDate();
+    var first = new Date(p[0], p[1] - 1, 1).getDay(), todayKey = today(0), thisMonth = todayKey.slice(0, 7);
+    function shift(n) { var d = new Date(p[0], p[1] - 1 + n, 1); calMonth = d.getFullYear() + '-' + pad(d.getMonth() + 1); loadCal(); }
+    box.innerHTML = '';
+    var grid = el('div', { 'class': 'cal', role: 'grid', 'aria-label': p[0] + '년 ' + p[1] + '월 달력' });
+    '일월화수목금토'.split('').forEach(function (w, i) { grid.appendChild(el('div', { 'class': 'wd' + (i === 0 ? ' sun' : ''), text: w })); });
+    for (var b = 0; b < first; b++) grid.appendChild(el('div'));
+    var monthMin = 0, monthDays = 0;
+    for (var i = 1; i <= nDays; i++) (function (i) {
+      var k = mk + '-' + pad(i), d = byDate[k], tot = d ? d.total : 0;
+      if (d) { monthMin += tot; monthDays++; }
+      var lv = !d ? '' : tot >= 120 ? ' l3' : tot >= 60 ? ' l2' : ' l1';
+      var btn = el('button', { type: 'button', 'class': 'day-btn' + lv + (new Date(p[0], p[1] - 1, i).getDay() === 0 ? ' sun' : '') + (k === todayKey ? ' today' : '') + (k === calSel ? ' sel' : ''),
+        'aria-label': p[1] + '월 ' + i + '일' + (d ? ', ' + hm(tot) : ', 기록 없음'), 'aria-pressed': k === calSel ? 'true' : 'false',
+        on: { click: function () { calSel = k; renderCal(); var t = $('calDay'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } } },
+        [el('span', { 'class': 'dn', text: String(i) }), el('span', { 'class': 'dm', text: d ? (tot ? calShort(tot) : '✓') : '' })]);
+      if (k > todayKey) btn.disabled = true;
+      grid.appendChild(btn);
+    })(i);
+    box.appendChild(el('div', { 'class': 'card' }, [
+      pager(p[0] + '년 ' + p[1] + '월', function () { shift(-1); }, function () { shift(1); }, mk >= thisMonth),
+      grid,
+      el('p', { 'class': 'small', style: 'margin:10px 0 0', text: '이번 달 ' + monthDays + '일 기록 · 총 ' + hmShort(monthMin) + ' · 색이 진할수록 오래 했어요' })
+    ]));
+    var detail = el('div', { id: 'calDay' });
+    if (calSel && calSel.slice(0, 7) === mk) {
+      var d = byDate[calSel];
+      if (d) detail.appendChild(dayCard(d));
+      else detail.appendChild(el('div', { 'class': 'card' }, [
+        el('h3', { style: 'margin:0 0 6px;font-size:17px', text: prettyDate(calSel) }),
+        el('p', { 'class': 'small', style: 'margin:0 0 10px', text: '이 날은 기록이 없어요.' }),
+        el('button', { type: 'button', 'class': 'btn ghost', text: '＋ 이 날짜로 기록하기', on: { click: function () { if (state.edit) resetForm(); $('date').value = calSel; show('add'); } } })
+      ]));
+    } else {
+      detail.appendChild(el('p', { 'class': 'small', style: 'text-align:center', text: '날짜를 누르면 그날 기록이 보여요.' }));
+    }
+    box.appendChild(detail);
   }
 
   // ── 바코드 찍기 · 제목으로 찾기 ─────────────────────────────
@@ -1516,7 +1694,7 @@
     var btn = $('connect'); btn.disabled = true; msg.textContent = '연결하는 중…';
     var next = { url: url, pin: pin, demo: false };
     api({ action: 'ping' }, next).then(function (r) {
-      cfg = next; store('cfg', cfg); listDirty = true; statDirty = true; applyMode(); loadLevels(true);
+      cfg = next; store('cfg', cfg); markChanged(); applyMode(); loadLevels(true);
       msg.textContent = '✅ 연결됐어요: ' + r.title;
       toast('시트와 연결됐어요!');
       setTimeout(function () { show('add'); }, 800);
@@ -1533,7 +1711,7 @@
   function show(name) {
     ['add', 'list', 'stats', 'settings'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== name); });
     document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === name); });
-    if (name === 'list' && listDirty) loadList();
+    if (name === 'list' && listDirty) reloadList();
     if (name === 'stats' && statDirty) loadStats();
     window.scrollTo(0, 0);
   }
@@ -1546,6 +1724,7 @@
   $('minutesInput').addEventListener('input', function () { state.minutes = null; renderMinutes(); });
   $('addBook').addEventListener('click', function () { state.books.push(newBook()); renderForm(); });
   $('save').addEventListener('click', save);
+  $('editCancel').addEventListener('click', function () { var ed = state.edit; resetForm(); $('date').value = today(0); toast('수정을 취소했어요'); if (ed) show('list'); });
   $('scanBtn').addEventListener('click', openScanner);
   $('scanClose').addEventListener('click', closeScanner);
   $('scanMulti').addEventListener('click', function () {
@@ -1576,7 +1755,7 @@
   $('searchGo').addEventListener('click', runSearch);
   $('searchInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') runSearch(); });
   $('connect').addEventListener('click', connect);
-  $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); loadLevels(true); listDirty = true; statDirty = true; show('add'); toast('둘러보기 모드예요'); });
+  $('demo').addEventListener('click', function () { cfg = { url: '', pin: '', demo: true }; store('cfg', cfg); applyMode(); loadLevels(true); markChanged(); resetForm(); show('add'); toast('둘러보기 모드예요'); });
   document.querySelectorAll('#statTabs .chip').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('#statTabs .chip').forEach(function (x) { x.classList.toggle('on', x === b); });
@@ -1587,7 +1766,7 @@
   document.querySelectorAll('#rangeChips .chip').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('#rangeChips .chip').forEach(function (x) { x.classList.toggle('on', x === b); });
-      listDays = Number(b.getAttribute('data-days')); loadList();
+      var v = b.getAttribute('data-days'); listDays = v === 'cal' ? 'cal' : Number(v); reloadList();
     });
   });
   $('url').value = cfg.url || ''; $('pin').value = cfg.pin || '';
