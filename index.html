@@ -183,11 +183,6 @@
   .confetti { position: fixed; top: -20px; font-size: 22px; z-index: 31; pointer-events: none; animation: fall linear forwards; }
   @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
   @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .party-box { animation: none; } }
-  /* 책 순위 */
-  .rank { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
-  .rank .n { width: 22px; color: var(--muted); font-weight: 700; flex: 0 0 auto; text-align: right; }
-  .rank .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .rank b { flex: 0 0 auto; }
   /* 월간 보고서 */
   #report { position: fixed; inset: 0; z-index: 25; background: var(--bg); overflow: auto; padding: calc(12px + env(safe-area-inset-top)) 16px 40px; }
   #report .inner { max-width: 760px; margin: 0 auto; }
@@ -314,7 +309,7 @@
       <button class="chip on" type="button" data-mode="week">주간</button>
       <button class="chip" type="button" data-mode="month">월간</button>
       <button class="chip" type="button" data-mode="awards">🏅 상장</button>
-      <button class="chip" type="button" data-mode="books">단계·책 순위</button>
+      <button class="chip" type="button" data-mode="monthly">과목별 월별</button>
     </div>
     <div id="stats"><div class="empty">불러오는 중…</div></div>
   </section>
@@ -1323,12 +1318,13 @@
     var pw = W - L - R, ph = H - T - B;
     var max = 0;
     cols.forEach(function (c) { c.total = series.reduce(function (s, se) { return s + (c.values[se.name] || 0); }, 0); max = Math.max(max, c.total); });
-    var step = niceStep(Math.max(max, 30)), top = Math.ceil(Math.max(max, 1) / step) * step;
+    var fmt = opts.fmt || hmShort;
+    var step = opts.step ? opts.step(Math.max(max, 1)) : niceStep(Math.max(max, 30)), top = Math.ceil(Math.max(max, 1) / step) * step;
     var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': opts.aria || '막대그래프' });
     for (var v = 0; v <= top; v += step) {
       var y = T + ph - v / top * ph;
       s.appendChild(svg('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': v === 0 ? 1.5 : 1 }));
-      var t = svg('text', { x: L - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = v === 0 ? '0' : hmShort(v); s.appendChild(t);
+      var t = svg('text', { x: L - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = v === 0 ? '0' : fmt(v); s.appendChild(t);
     }
     var slot = pw / cols.length, bw = Math.max(3, Math.min(26, slot * 0.62));
     var wrap = el('div', { 'class': 'chart' }), tip = el('div', { 'class': 'tip hidden' });
@@ -1351,10 +1347,10 @@
       function showTip() {
         hits.forEach(function (h) { h.classList.remove('on'); }); hit.classList.add('on');
         tip.innerHTML = '';
-        tip.appendChild(el('div', { style: 'font-weight:700', text: c.title + ' · ' + hmShort(c.total) }));
+        tip.appendChild(el('div', { style: 'font-weight:700', text: c.title + ' · ' + fmt(c.total) }));
         series.forEach(function (se) {
           if (series.length > 1 && !(c.values[se.name] > 0)) return;
-          if (series.length > 1) tip.appendChild(el('div', null, [el('span', { 'class': 'sw', style: 'background:' + se.color }), se.name + ' ' + hmShort(c.values[se.name])]));
+          if (series.length > 1) tip.appendChild(el('div', null, [el('span', { 'class': 'sw', style: 'background:' + se.color }), se.name + ' ' + fmt(c.values[se.name])]));
         });
         if (!c.total) tip.appendChild(el('div', { text: '기록 없음' }));
         tip.classList.remove('hidden');
@@ -1482,7 +1478,7 @@
     if (statMode === 'week') renderWeek(box);
     else if (statMode === 'month') renderMonth(box);
     else if (statMode === 'awards') renderAwards(box);
-    else renderBookRank(box);
+    else renderMonthly(box);
   }
 
   function loadStats() {
@@ -1583,57 +1579,69 @@
     box.appendChild(el('p', { 'class': 'small', text: '쪽수를 적은 책만 더해져요. 영어책은 쪽수가 자동으로 안 들어오는 책이 많으니 빈칸이면 직접 적어 주세요.' }));
   }
 
-  // ── 단계·책 순위 ─────────────────────────────────────────
-  var rankRange = 'month';
+  // ── 과목별 월별 그래프 ───────────────────────────────────
+  // 한글책·영어책·집중듣기·흘려듣기를 각각 월별 막대그래프로 그려요. 과목마다 무엇으로 볼지 고를 수 있어요.
   function cleanTitle(t) { return String(t).replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s*\(\d+회\)\s*$/, '').trim(); }
-  function timesOf(t) { var m = /\((\d+)회\)\s*$/.exec(t); return m ? Number(m[1]) : 1; }
-  function levelOrder(a, b) {
-    var pa = /^([A-Z]+)(\d+)/.exec(a), pb = /^([A-Z]+)(\d+)/.exec(b);
-    if (pa && pb && pa[1] === pb[1]) return Number(pa[2]) - Number(pb[2]);
-    return a < b ? -1 : a > b ? 1 : 0;
+  var MONTHLY = [
+    { name: '한글책', metrics: ['pages', 'books', 'minutes'] },
+    { name: '영어책', metrics: ['pages', 'books', 'minutes'] },
+    { name: '집중듣기', metrics: ['books', 'minutes'] },
+    { name: '흘려듣기', metrics: ['minutes'] }
+  ];
+  var METRIC = {
+    pages: { label: '쪽수', fmt: function (v) { return fmtNum(v) + '쪽'; } },
+    books: { label: '권수', fmt: function (v) { return fmtNum(v) + '권'; } },
+    minutes: { label: '시간', fmt: function (v) { return hmShort(v); } }
+  };
+  var monthlyEnd = today(0).slice(0, 7), monthlyMetric = load('monthlyMetric', {});
+  function monthShift(mk, n) { var p = mk.split('-').map(Number), d = new Date(p[0], p[1] - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+  function niceCount(max) {
+    var steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000];
+    for (var i = 0; i < steps.length; i++) if (max / steps[i] <= 4) return steps[i];
+    return Math.ceil(max / 4 / 10000) * 10000;
   }
-  function renderBookRank(box) {
-    var ranges = [['month', '이번 달'], ['3m', '최근 3개월'], ['all', '전체']];
-    box.appendChild(el('div', { 'class': 'chips', style: 'margin-bottom:12px' }, ranges.map(function (r) {
-      return el('button', { type: 'button', 'class': 'chip' + (rankRange === r[0] ? ' on' : ''), text: r[1], on: { click: function () { rankRange = r[0]; renderStats(); } } });
-    })));
-    var from = rankRange === 'month' ? today(0).slice(0, 8) + '01' : rankRange === '3m' ? addDays(today(0), -90) : '0000-00-00';
-    var hasTitles = statRows.some(function (r) { return r[7]; });
-    var shown = 0;
-    ['한글책', '집중듣기', '영어책'].forEach(function (subject) {
-      var lv = {}, books = {}, n = 0;
-      statRows.forEach(function (r) {
-        if (r[1] !== subject || !r[3] || r[0] < from) return;
-        n++;
-        if (r[5]) lv[r[5]] = (lv[r[5]] || 0) + 1;
-        if (r[7]) {
-          var t = cleanTitle(r[7]);
-          if (t) { var b = books[t] || (books[t] = { n: 0, last: '' }); b.n += timesOf(r[7]); if (r[0] > b.last) b.last = r[0]; }
-        }
-      });
-      if (!n) return;
-      shown++;
-      var kids = [];
-      var lvNames = Object.keys(lv).sort(levelOrder), lvMax = Math.max.apply(null, lvNames.map(function (k) { return lv[k]; }).concat([1]));
-      if (lvNames.length) {
-        kids.push(el('p', { 'class': 'label', style: 'margin-top:4px', text: '단계별 권수' }));
-        lvNames.forEach(function (k) {
-          kids.push(el('div', { 'class': 'hbar' }, [
-            el('div', { 'class': 'top' }, [el('span', { text: k }), el('b', { text: lv[k] + '권 (' + Math.round(lv[k] / n * 100) + '%)' })]),
-            el('div', { 'class': 'track' }, [el('div', { 'class': 'fill', style: 'width:' + (lv[k] / lvMax * 100) + '%;background:' + SCOLOR[subject] })])
-          ]));
-        });
-      }
-      var top = Object.keys(books).map(function (t) { return { t: t, n: books[t].n, last: books[t].last }; })
-        .sort(function (a, b) { return b.n - a.n || (a.last < b.last ? 1 : -1); }).slice(0, 10);
-      if (top.length) {
-        kids.push(el('p', { 'class': 'label', style: 'margin-top:14px', text: '많이 읽은 책' }));
-        top.forEach(function (x, i) { kids.push(el('div', { 'class': 'rank' }, [el('span', { 'class': 'n', text: String(i + 1) }), el('span', { 'class': 't', text: x.t }), el('b', { text: x.n + '번' })])); });
-      }
-      box.appendChild(card(subject + ' · ' + n + '권', kids));
+  function renderMonthly(box) {
+    var thisMonth = today(0).slice(0, 7), start = monthShift(monthlyEnd, -11);
+    var months = [];
+    for (var i = 0; i < 12; i++) months.push(monthShift(start, i));
+    var sp = start.split('-').map(Number), ep = monthlyEnd.split('-').map(Number);
+    box.appendChild(pager(sp[0] + '.' + sp[1] + ' ~ ' + ep[0] + '.' + ep[1] + (monthlyEnd === thisMonth ? ' (최근 1년)' : ''),
+      function () { monthlyEnd = monthShift(monthlyEnd, -12); renderStats(); },
+      function () { monthlyEnd = monthShift(monthlyEnd, 12); if (monthlyEnd > thisMonth) monthlyEnd = thisMonth; renderStats(); }, monthlyEnd >= thisMonth));
+
+    // 달마다 과목별 시간·권수·쪽수 모으기
+    var sums = {};
+    months.forEach(function (mk) { sums[mk] = {}; MONTHLY.forEach(function (s) { sums[mk][s.name] = { minutes: 0, books: 0, pages: 0 }; }); });
+    statRows.forEach(function (r) {
+      var mk = r[0].slice(0, 7), m = sums[mk] && sums[mk][r[1]];
+      if (!m) return;
+      m.minutes += r[2]; if (r[3]) m.books++; m.pages += r[4];
     });
-    if (!shown) box.appendChild(el('div', { 'class': 'card empty', text: '이 기간에는 책 기록이 없어요.' }));
-    else if (!hasTitles) box.appendChild(el('p', { 'class': 'small', text: '많이 읽은 책 순위는 연결 다리 코드를 새 버전으로 바꾸면 보여요.' }));
+
+    MONTHLY.forEach(function (s) {
+      var metric = s.metrics.indexOf(monthlyMetric[s.name]) >= 0 ? monthlyMetric[s.name] : s.metrics[0], M = METRIC[metric];
+      var total = 0, active = 0;
+      var cols = months.map(function (mk) {
+        var v = sums[mk][s.name][metric], p = mk.split('-').map(Number), vals = {};
+        vals[s.name] = v; total += v; if (v) active++;
+        return { label: String(p[1]), title: p[0] + '년 ' + p[1] + '월', values: vals };
+      });
+      var kids = [];
+      if (s.metrics.length > 1) {
+        kids.push(el('div', { 'class': 'chips', style: 'margin-bottom:10px' }, s.metrics.map(function (k) {
+          return el('button', { type: 'button', 'class': 'chip' + (k === metric ? ' on' : ''), 'aria-pressed': k === metric ? 'true' : 'false', text: METRIC[k].label,
+            on: { click: function () { monthlyMetric[s.name] = k; store('monthlyMetric', monthlyMetric); renderStats(); } } });
+        })));
+      }
+      kids.push(barChart(cols, [{ name: s.name, color: SCOLOR[s.name] }], {
+        aria: s.name + ' 월별 ' + M.label + ' 막대그래프', fmt: M.fmt, step: metric === 'minutes' ? null : niceCount
+      }));
+      kids.push(el('p', { 'class': 'small', style: 'margin:8px 0 0', text: total
+        ? '1년 합계 ' + M.fmt(total) + ' · 기록한 달 평균 ' + M.fmt(Math.round(total / active)) + (metric === 'pages' ? ' · 쪽수를 적은 책만 더해져요' : '')
+        : '이 기간에는 ' + s.name + ' 기록이 없어요.' }));
+      box.appendChild(card(s.name + ' · 월별 ' + M.label, kids));
+    });
+    box.appendChild(el('p', { 'class': 'small', text: '막대를 누르면 그 달의 값이 보여요.' }));
   }
 
   // ── 월간 보고서 ──────────────────────────────────────────
