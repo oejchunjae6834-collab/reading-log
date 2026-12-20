@@ -313,7 +313,7 @@
 <!-- 바코드 찍기 -->
 <div id="scanner" class="sheet hidden" role="dialog" aria-label="바코드 찍기">
   <div class="sheet-box">
-    <div class="sheet-head"><b>📷 바코드 찍기</b><span class="row" style="gap:6px"><button class="chip" type="button" id="scanMulti" aria-pressed="false">여러 권 이어 찍기</button><button class="chip on" type="button" id="scanClose">닫기</button></span></div>
+    <div class="sheet-head"><b>📷 바코드 찍기</b><span class="row" style="gap:6px"><button class="chip hidden" type="button" id="scanTorch" aria-label="손전등">🔦</button><button class="chip" type="button" id="scanMulti" aria-pressed="false">여러 권 이어 찍기</button><button class="chip on" type="button" id="scanClose">닫기</button></span></div>
     <div id="reader"></div>
     <label class="btn" id="photoBtn" style="display:block;text-align:center;margin:0 0 8px;cursor:pointer">📸 사진 찍어서 넣기 (잘 안 찍힐 때)
       <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none">
@@ -706,7 +706,7 @@
         });
         suggBox.classList.toggle('hidden', !list.length);
       }
-      var titleInput = el('input', { type: 'text', placeholder: s.name === '수학' ? '내용' : s.name === '흘려듣기' ? '무엇을 들었나요?' : '책 제목', value: b.title, on: {
+      var titleInput = el('input', { type: 'text', placeholder: b.loading ? '📖 책 정보를 찾는 중…' : s.name === '수학' ? '내용' : s.name === '흘려듣기' ? '무엇을 들었나요?' : '책 제목', value: b.title, on: {
         input: function (e) { b.title = e.target.value; matchNow(); fillSugg(); },
         blur: function () { setTimeout(function () { suggBox.classList.add('hidden'); }, 150); }
       } });
@@ -764,6 +764,7 @@
     var s = subj();
     var date = $('date').value;
     if (!date) return toast('날짜를 골라 주세요', true);
+    if (s.books && state.books.some(function (b) { return b.loading; })) return toast('책 정보를 찾는 중이에요. 잠깐만 기다려 주세요', true);
     var typed = $('minutesInput').value;
     var minutes = typed !== '' ? Number(typed) : state.minutes;
     if (s.time && (minutes == null || isNaN(minutes))) return toast('몇 분 했는지 골라 주세요', true);
@@ -844,14 +845,15 @@
   }
 
   // 찾은 책 정보를 빈 칸(또는 새 칸)에 넣기
-  function applyBook(info, index) {
-    var s = subj(), b;
-    if (index != null) b = state.books[index];
-    else {
-      b = state.books.filter(function (x) { return !x.title.trim() && !x.isbn; })[0];
-      if (!b) { b = newBook(); state.books.push(b); }
-    }
-    b.title = info.title || b.title; b.author = info.author || '';
+  function emptySlot() {
+    var b = state.books.filter(function (x) { return !x.title.trim() && !x.isbn && !x.loading; })[0];
+    if (!b) { b = newBook(); state.books.push(b); }
+    return b;
+  }
+  function applyBook(info, index, target) {
+    var s = subj(), b = target || (index != null ? state.books[index] : emptySlot());
+    b.loading = false;
+    b.title = b.title.trim() ? b.title : (info.title || ''); b.author = b.author || info.author || '';
     b.cover = info.cover || ''; b.isbn = info.isbn || '';
     if (s.pages && info.pages && !b.pages) b.pages = String(info.pages);
     var m = s.levels ? findLevel(s.name, b.title) : null;
@@ -869,23 +871,41 @@
   function lookupIsbn(isbn) {
     if (seenCodes[isbn]) return;
     seenCodes[isbn] = true;
-    if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+    beep();
+    // 찍히자마자 칸을 만들고 창을 닫아요. 책 정보는 뒤에서 찾아 채워요.
+    var slot = emptySlot(); slot.isbn = isbn; slot.loading = true; renderForm();
     var line = scanLine('⏳ ' + isbn + ' 찾는 중…');
+    if (!multiScan) { closeScanner(); toast('📖 찍혔어요! 책 정보를 찾는 중…'); }
     api({ action: 'isbn', isbn: isbn }).then(function (r) {
       line.remove();
-      if (r.book) { applyBook(r.book); scanLine('✅ ' + r.book.title + (r.book.author ? ' · ' + r.book.author : '') + (r.book.pages ? ' · ' + r.book.pages + '쪽' : ''), r.book.cover); scanDone('✅ ' + r.book.title + ' 넣었어요'); }
-      else { applyBook({ title: '', isbn: isbn }); scanLine('❓ ' + isbn + ' — 책 정보를 찾지 못했어요. 제목을 직접 적어 주세요.'); scanDone('책 정보를 못 찾았어요. 제목을 직접 적어 주세요', true); }
-    }).catch(function (e) { line.remove(); delete seenCodes[isbn]; scanLine('⚠️ ' + e.message); });
+      if (r.book) { applyBook(r.book, null, slot); scanLine('✅ ' + r.book.title + (r.book.author ? ' · ' + r.book.author : '') + (r.book.pages ? ' · ' + r.book.pages + '쪽' : ''), r.book.cover); if (!multiScan) toast('✅ ' + r.book.title + ' 넣었어요'); }
+      else { applyBook({ title: '', isbn: isbn }, null, slot); scanLine('❓ ' + isbn + ' — 책 정보를 찾지 못했어요. 제목을 직접 적어 주세요.'); scanDone('책 정보를 못 찾았어요. 제목을 직접 적어 주세요', true); }
+    }).catch(function (e) {
+      line.remove(); delete seenCodes[isbn];
+      slot.loading = false; slot.isbn = ''; renderForm();
+      scanLine('⚠️ ' + e.message); if (!multiScan) toast('⚠️ ' + e.message, true);
+    });
   }
 
   // 한 권 찍으면 바로 닫고 기록하기 화면으로 (여러 권 이어 찍기를 켜면 계속 찍어요)
   var multiScan = load('multiScan', false);
   function renderMulti() { var b = $('scanMulti'); b.classList.toggle('on', multiScan); b.setAttribute('aria-pressed', multiScan ? 'true' : 'false'); }
+  // 찍힐 때 "삑" 소리 + 진동
+  var audioCtx = null;
+  function beep() {
+    if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 1500; g.gain.value = 0.08; o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.09);
+    } catch (e) {}
+  }
   function scanDone(msg, isErr) {
     if (multiScan) return;
     setTimeout(function () {
-      if ($('scanner').classList.contains('hidden')) return;
-      closeScanner(); toast(msg, isErr);
+      if (!$('scanner').classList.contains('hidden')) closeScanner();
+      toast(msg, isErr);
       if (isErr) { var t = document.querySelectorAll('#books .book input[type=text]'); if (t.length) t[t.length - 1].focus(); }
     }, 700);
   }
@@ -915,7 +935,7 @@
         // 바코드가 네모에 딱 안 맞아도 읽히도록 화면 대부분을 봐요
         qrbox: function (w, h) { return { width: Math.max(50, Math.floor(w * 0.94)), height: Math.max(50, Math.floor(h * 0.7)) }; },
         videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, focusMode: 'continuous', advanced: [{ focusMode: 'continuous' }] }
-      }, onScan, function () {});
+      }, onScan, function () {}).then(function () { camExtras(); });
     }).catch(function (e) {
       var msg = String(e && (e.message || e) || '');
       $('scanMsg').textContent = /Permission|NotAllowed|권한/i.test(msg)
@@ -968,7 +988,19 @@
     });
   }
 
+  // 되는 휴대폰에서는 살짝 확대(가까이 대지 않아도 초점이 맞게)하고 손전등 버튼을 보여 줘요
+  var torchOn = false;
+  function camExtras() {
+    var cap = {};
+    try { cap = scanner && scanner.getRunningTrackCapabilities ? scanner.getRunningTrackCapabilities() : {}; } catch (e) {}
+    if (cap.zoom && cap.zoom.max >= 1.5) {
+      scanner.applyVideoConstraints({ advanced: [{ zoom: Math.min(2, cap.zoom.max) }] }).catch(function () {});
+    }
+    torchOn = false;
+    var t = $('scanTorch'); t.classList.toggle('hidden', !cap.torch); t.classList.remove('on');
+  }
   function closeScanner() {
+    $('scanTorch').classList.add('hidden');
     $('scanner').classList.add('hidden');
     if (scanner) {
       var sc = scanner; scanner = null;
@@ -1517,6 +1549,11 @@
   $('scanMulti').addEventListener('click', function () {
     multiScan = !multiScan; store('multiScan', multiScan); renderMulti();
     $('scanMsg').textContent = multiScan ? '여러 권을 이어서 찍을 수 있어요. 다 찍으면 [닫기]를 누르세요.' : '한 권 찍으면 바로 들어가요.';
+  });
+  $('scanTorch').addEventListener('click', function () {
+    if (!scanner) return;
+    torchOn = !torchOn; $('scanTorch').classList.toggle('on', torchOn);
+    scanner.applyVideoConstraints({ advanced: [{ torch: torchOn }] }).catch(function () {});
   });
   $('photoInput').addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0]; e.target.value = '';
