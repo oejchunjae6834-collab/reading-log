@@ -315,9 +315,13 @@
   <div class="sheet-box">
     <div class="sheet-head"><b>📷 바코드 찍기</b><span class="row" style="gap:6px"><button class="chip" type="button" id="scanMulti" aria-pressed="false">여러 권 이어 찍기</button><button class="chip on" type="button" id="scanClose">닫기</button></span></div>
     <div id="reader"></div>
+    <label class="btn" id="photoBtn" style="display:block;text-align:center;margin:0 0 8px;cursor:pointer">📸 사진 찍어서 넣기 (잘 안 찍힐 때)
+      <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none">
+    </label>
+    <div id="readerFile" style="display:none"></div>
     <p class="small" id="scanMsg" style="margin:0 0 10px">책 뒷면 바코드(978… 또는 979…)를 네모 안에 맞춰 주세요. 여러 권을 이어서 찍어도 돼요.</p>
     <div class="row">
-      <input type="text" id="isbnInput" inputmode="numeric" placeholder="바코드 아래 숫자 직접 입력" style="flex:1">
+      <input type="text" id="isbnInput" inputmode="numeric" placeholder="바코드 아래 숫자 13자리 (다 적으면 바로 찾아요)" style="flex:1">
       <button class="chip" type="button" id="isbnGo">찾기</button>
     </div>
     <div id="scanList" style="margin-top:8px"></div>
@@ -903,18 +907,64 @@
     loadScanLib().then(function () {
       scanner = new window.Html5Qrcode('reader', {
         verbose: false,
-        formatsToSupport: [window.Html5QrcodeSupportedFormats.EAN_13],
+        formatsToSupport: [window.Html5QrcodeSupportedFormats.EAN_13, window.Html5QrcodeSupportedFormats.UPC_A, window.Html5QrcodeSupportedFormats.EAN_8],
         useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true }
       });
       return scanner.start({ facingMode: 'environment' }, {
-        fps: 10,
-        qrbox: function (w, h) { return { width: Math.floor(Math.min(w * 0.86, 330)), height: Math.floor(Math.min(h * 0.5, 150)) }; }
+        fps: 15,
+        // 바코드가 네모에 딱 안 맞아도 읽히도록 화면 대부분을 봐요
+        qrbox: function (w, h) { return { width: Math.max(50, Math.floor(w * 0.94)), height: Math.max(50, Math.floor(h * 0.7)) }; },
+        videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, focusMode: 'continuous', advanced: [{ focusMode: 'continuous' }] }
       }, onScan, function () {});
     }).catch(function (e) {
       var msg = String(e && (e.message || e) || '');
       $('scanMsg').textContent = /Permission|NotAllowed|권한/i.test(msg)
         ? '카메라 사용이 허용되지 않았어요. 휴대폰 설정에서 브라우저의 카메라를 허용하거나, 아래에 숫자를 직접 입력해 주세요.'
         : (/불러오지/.test(msg) ? msg : '카메라를 켤 수 없어요. 아래에 바코드 숫자를 직접 입력해도 돼요.');
+    });
+  }
+
+  // 사진 한 장에서 바코드 읽기: 휴대폰 기본 카메라가 초점을 잘 잡아서 더 잘 읽혀요
+  function shrinkImage(file, maxW) {
+    return new Promise(function (ok, fail) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var k = Math.min(1, maxW / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? ok({ canvas: c, file: new File([b], 'scan.jpg', { type: 'image/jpeg' }) }) : fail(new Error('사진을 읽지 못했어요')); }, 'image/jpeg', 0.92);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); fail(new Error('사진을 열지 못했어요')); };
+      img.src = url;
+    });
+  }
+  function decodePhoto(file) {
+    $('scanMsg').textContent = '📸 사진에서 바코드를 찾는 중…';
+    var sizes = [1600, 1000, 2400], tries = 0;
+    function attempt() {
+      if (tries >= sizes.length) return Promise.reject(new Error('none'));
+      var size = sizes[tries++];
+      return shrinkImage(file, size).then(function (im) {
+        var viaDetector = ('BarcodeDetector' in window)
+          ? new window.BarcodeDetector({ formats: ['ean_13', 'upc_a', 'ean_8'] }).detect(im.canvas).then(function (r) { if (r.length) return r[0].rawValue; throw new Error('none'); })
+          : Promise.reject(new Error('none'));
+        return viaDetector.catch(function () {
+          return loadScanLib().then(function () {
+            var f = new window.Html5Qrcode('readerFile', { verbose: false, formatsToSupport: [window.Html5QrcodeSupportedFormats.EAN_13, window.Html5QrcodeSupportedFormats.UPC_A, window.Html5QrcodeSupportedFormats.EAN_8] });
+            return f.scanFile(im.file, false).finally(function () { try { f.clear(); } catch (e) {} });
+          });
+        });
+      }).catch(function () { return attempt(); });
+    }
+    return attempt().then(function (text) {
+      var code = String(text).replace(/\D/g, '');
+      if (!/^97[89]\d{10}$/.test(code)) throw new Error('notbook');
+      $('scanMsg').textContent = '✅ 바코드를 읽었어요: ' + code;
+      lookupIsbn(code);
+    }).catch(function (e) {
+      $('scanMsg').textContent = e.message === 'notbook'
+        ? '책 바코드(978… 또는 979…)가 아니에요. 책 뒷면 바코드를 찍어 주세요.'
+        : '사진에서 바코드를 못 찾았어요. 바코드만 크게, 흔들리지 않게 다시 찍거나 아래에 숫자를 적어 주세요.';
     });
   }
 
@@ -1468,6 +1518,16 @@
     multiScan = !multiScan; store('multiScan', multiScan); renderMulti();
     $('scanMsg').textContent = multiScan ? '여러 권을 이어서 찍을 수 있어요. 다 찍으면 [닫기]를 누르세요.' : '한 권 찍으면 바로 들어가요.';
   });
+  $('photoInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (f) decodePhoto(f);
+  });
+  // 숫자 13자리를 다 적으면 [찾기]를 안 눌러도 바로 찾아요
+  $('isbnInput').addEventListener('input', function () {
+    var v = $('isbnInput').value.replace(/\D/g, '');
+    if (/^97[89]\d{10}$/.test(v)) { $('isbnInput').value = ''; lookupIsbn(v); }
+  });
+  $('isbnInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('isbnGo').click(); });
   $('isbnGo').addEventListener('click', function () {
     var v = $('isbnInput').value.replace(/[^0-9Xx]/g, '');
     if (!/^(\d{13}|\d{9}[\dXx])$/.test(v)) { $('scanMsg').textContent = '바코드 아래 숫자 13자리를 적어 주세요.'; return; }
