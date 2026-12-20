@@ -4,7 +4,7 @@
  * - 바코드 라이브러리: 한 번 받으면 보관본을 씁니다.
  * - 기록 저장·불러오기(구글 앱스 스크립트)는 보관하지 않습니다.
  */
-const CACHE = 'reading-log-v13';
+const CACHE = 'reading-log-v15';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIB_HOST = 'unpkg.com';
 
