@@ -363,6 +363,10 @@
   // 한글책을 어떻게 읽었는지 (시트 O열)
   var READ_MODES = ['엄마품독서', '음독', '묵독'];
   var READ_HINT = { '엄마품독서': '엄마 품에서 엄마가 읽어 줬어요', '음독': '소리 내어 읽었어요', '묵독': '혼자 눈으로 읽었어요' };
+  // 과목마다 고를 수 있는 읽은 방법 (영어책은 음독·묵독)
+  var MODES_BY = { '한글책': READ_MODES, '영어책': ['음독', '묵독'] };
+  function modesOf(subject) { return MODES_BY[subject] || null; }
+  function validMode(subject, m) { var l = modesOf(subject); return l && l.indexOf(m) >= 0 ? m : ''; }
   function pre(p, n) { var a = []; for (var i = 1; i <= n; i++) a.push(p + i); return a; }
 
   // ── 휴대폰에 저장하는 설정 (실패해도 앱은 돌아가게) ─────────
@@ -373,6 +377,7 @@
   var lastLevel = load('lastLevel', {});
   var lastMode = load('lastMode', '');
   if (lastMode === '엄마가 읽어줌') lastMode = '엄마품독서';
+  var lastModes = load('lastModes', { '한글책': lastMode });
   var state = { subject: load('lastSubject', '한글책'), minutes: null, books: [] };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -438,7 +443,7 @@
       var key = today(off), sessions = [], total = 0;
       function add(subject, minutes, n, level, pages) {
         var books = [];
-        for (var i = 0; i < n; i++) books.push({ title: (subject === '한글책' ? '예시 한글책 ' : 'Example Book ') + (rnd(subject === '한글책' ? 40 : 25) + 1), pages: pages ? 20 + rnd(30) : 0, level: level, stars: '★★★★', readMode: subject === '한글책' ? READ_MODES[rnd(3)] : '' });
+        for (var i = 0; i < n; i++) books.push({ title: (subject === '한글책' ? '예시 한글책 ' : 'Example Book ') + (rnd(subject === '한글책' ? 40 : 25) + 1), pages: pages ? 20 + rnd(30) : 0, level: level, stars: '★★★★', readMode: subject === '한글책' ? READ_MODES[rnd(3)] : subject === '영어책' ? ['음독', '묵독'][rnd(2)] : '' });
         sessions.push({ subject: subject, minutes: minutes, books: books, memo: '' }); total += minutes;
       }
       add('흘려듣기', 30 + rnd(60), 1, 'JD2', false);
@@ -622,7 +627,7 @@
 
   // ── 기록하기 화면 ────────────────────────────────────────
   function newBook() {
-    return { title: '', author: '', pages: '', level: lastLevel[state.subject] || '', stars: '', isbn: '', cover: '', readMode: lastMode };
+    return { title: '', author: '', pages: '', level: lastLevel[state.subject] || '', stars: '', isbn: '', cover: '', readMode: validMode(state.subject, lastModes[state.subject] || '') };
   }
 
   function renderSubjects() {
@@ -729,11 +734,12 @@
           grid.appendChild(sel);
         }
         kids.push(grid);
-        if (s.name === '한글책') {
+        if (modesOf(s.name)) {
+          if (!validMode(s.name, b.readMode)) b.readMode = '';
           var modes = el('div', { 'class': 'chips modes', role: 'group', 'aria-label': '읽은 방법' });
-          READ_MODES.forEach(function (m) {
+          modesOf(s.name).forEach(function (m) {
             modes.appendChild(el('button', { type: 'button', 'class': 'chip' + (b.readMode === m ? ' on' : ''), text: m, title: READ_HINT[m], 'aria-pressed': b.readMode === m ? 'true' : 'false',
-              on: { click: function () { b.readMode = b.readMode === m ? '' : m; if (b.readMode) { lastMode = b.readMode; store('lastMode', lastMode); } renderBooks(); } } }));
+              on: { click: function () { b.readMode = b.readMode === m ? '' : m; if (b.readMode) { lastModes[s.name] = b.readMode; store('lastModes', lastModes); } renderBooks(); } } }));
           });
           kids.push(el('div', { 'class': 'row', style: 'margin-top:8px;flex-wrap:wrap' }, [el('span', { 'class': 'small', text: '어떻게 읽었나요?' }), modes]));
         }
@@ -764,7 +770,7 @@
         var t = b.title.trim(), a = b.author.trim();
         var look = LOOKUP_SUBJ.indexOf(s.name) >= 0;
         return { title: a ? t + '(' + a + ')' : t, pages: s.pages ? b.pages : '', level: s.levels ? b.level : '', stars: s.name === '흘려듣기' ? '' : b.stars,
-          isbn: look ? b.isbn : '', cover: look ? b.cover : '', readMode: s.name === '한글책' ? b.readMode : '' };
+          isbn: look ? b.isbn : '', cover: look ? b.cover : '', readMode: validMode(s.name, b.readMode) };
       });
     }
     if (s.name === '메모' && !memo) return toast('메모를 적어 주세요', true);
@@ -959,7 +965,7 @@
 
   // 기간 안의 기록 모으기
   function aggregate(from, to) {
-    var a = { byDay: {}, minutes: {}, books: {}, pages: {}, days: {}, level: {}, modes: {}, modePages: {}, total: 0 };
+    var a = { byDay: {}, minutes: {}, books: {}, pages: {}, days: {}, level: {}, modes: { '한글책': {}, '영어책': {} }, modePages: { '한글책': {}, '영어책': {} }, total: 0 };
     STAT_SUBJ.forEach(function (s) { a.minutes[s] = 0; a.books[s] = 0; a.pages[s] = 0; });
     statRows.forEach(function (r) {
       var k = r[0], s = r[1];
@@ -971,7 +977,7 @@
       a.pages[s] += r[4];
       if (r[2] || r[3]) a.days[k] = 1;
       if (r[5]) a.level[s] = r[5];
-      if (s === '한글책' && r[3]) { var m = READ_MODES.indexOf(r[6]) >= 0 ? r[6] : '안 적음'; a.modes[m] = (a.modes[m] || 0) + 1; a.modePages[m] = (a.modePages[m] || 0) + r[4]; }
+      if (modesOf(s) && r[3]) { var m = validMode(s, r[6]) || '안 적음'; a.modes[s][m] = (a.modes[s][m] || 0) + 1; a.modePages[s][m] = (a.modePages[s][m] || 0) + r[4]; }
     });
     a.dayCount = Object.keys(a.days).length;
     return a;
@@ -1059,17 +1065,19 @@
     });
   }
 
-  // 한글책 읽은 방법: 방법마다 한 줄씩, 권수 막대
-  function modesBox(a) {
-    var names = READ_MODES.concat(a.modes['안 적음'] ? ['안 적음'] : []);
-    var total = names.reduce(function (t, m) { return t + (a.modes[m] || 0); }, 0);
-    if (!total) return null;
-    var max = Math.max.apply(null, names.map(function (m) { return a.modes[m] || 0; }));
-    return card('한글책 읽은 방법', names.map(function (m) {
-      var n = a.modes[m] || 0, pg = a.modePages[m] || 0;
+  // 한글책·영어책 읽은 방법: 방법마다 한 줄씩, 권수 막대
+  function modesBox(a, subject) {
+    subject = subject || '한글책';
+    var cnt = a.modes[subject], pgs = a.modePages[subject];
+    var names = modesOf(subject).concat(cnt['안 적음'] ? ['안 적음'] : []);
+    var total = names.reduce(function (t, m) { return t + (cnt[m] || 0); }, 0);
+    if (!total || (subject !== '한글책' && total === (cnt['안 적음'] || 0))) return null;
+    var max = Math.max.apply(null, names.map(function (m) { return cnt[m] || 0; }));
+    return card(subject + ' 읽은 방법', names.map(function (m) {
+      var n = cnt[m] || 0, pg = pgs[m] || 0;
       return el('div', { 'class': 'hbar' }, [
         el('div', { 'class': 'top' }, [el('span', { text: m }), el('b', { text: n + '권' + (pg ? ' · ' + pg + '쪽' : '') + ' (' + Math.round(n / total * 100) + '%)' })]),
-        el('div', { 'class': 'track' }, [el('div', { 'class': 'fill', style: 'width:' + (n / max * 100) + '%;background:' + (m === '안 적음' ? 'var(--grid)' : SCOLOR['한글책']) })])
+        el('div', { 'class': 'track' }, [el('div', { 'class': 'fill', style: 'width:' + (n / max * 100) + '%;background:' + (m === '안 적음' ? 'var(--grid)' : SCOLOR[subject]) })])
       ]);
     }));
   }
@@ -1116,6 +1124,7 @@
     row('총합계', g(STAT_SUBJ), true);
     box.appendChild(card('과목별 시간표 (분)', [el('div', { 'class': 'tablewrap' }, [el('table', { 'class': 'st' }, [el('thead', null, [head]), tbody])])]));
     var wm = modesBox(a); if (wm) box.appendChild(wm);
+    var we = modesBox(a, '영어책'); if (we) box.appendChild(we);
     var lv = levelsBox(aggregate('0000-00-00', end)); if (lv) box.appendChild(lv);
   }
 
@@ -1139,6 +1148,7 @@
     box.appendChild(card('날짜별 총 시간', [barChart(cols, [{ name: '합계', color: 'var(--bar)' }], { labelEvery: 5, aria: '날짜별 총 시간 막대그래프' })]));
     box.appendChild(card('과목별 시간', hbars(a)));
     var mm = modesBox(a); if (mm) box.appendChild(mm);
+    var me = modesBox(a, '영어책'); if (me) box.appendChild(me);
 
     // 최근 6개월 추이
     var mcols = [];
@@ -1365,10 +1375,12 @@
     inner.appendChild(el('table', null, [el('thead', null, [el('tr', null, [el('th', { text: '영역' }), el('th'), el('th', { 'class': 'num', text: '시간' }), el('th', { 'class': 'num', text: '책' }), el('th', { 'class': 'num', text: '단계' })])]), tb]));
 
     // 한글책 읽은 방법
-    if (READ_MODES.some(function (m) { return a.modes[m]; })) {
-      inner.appendChild(el('h3', { text: '한글책 읽은 방법' }));
-      inner.appendChild(el('p', { style: 'margin:0', text: READ_MODES.concat(a.modes['안 적음'] ? ['안 적음'] : []).map(function (m) { return m + ' ' + (a.modes[m] || 0) + '권'; }).join(' · ') }));
-    }
+    ['한글책', '영어책'].forEach(function (subj) {
+      var cnt = a.modes[subj];
+      if (!modesOf(subj).some(function (m) { return cnt[m]; })) return;
+      inner.appendChild(el('h3', { text: subj + ' 읽은 방법' }));
+      inner.appendChild(el('p', { style: 'margin:0', text: modesOf(subj).concat(cnt['안 적음'] ? ['안 적음'] : []).map(function (m) { return m + ' ' + (cnt[m] || 0) + '권'; }).join(' · ') }));
+    });
 
     // 영역별 책 목록
     ['한글책', '집중듣기', '영어책', '흘려듣기', '수학'].forEach(function (subject) {
@@ -1383,12 +1395,12 @@
       if (!rows.length) return;
       var showPages = subject === '한글책' || subject === '영어책';
       inner.appendChild(el('h3', { text: subject + ' (' + hmShort(a.minutes[subject]) + ')' }));
-      var head = ['날짜', '시간', '제목', '단계'].concat(showPages ? ['쪽'] : []).concat(subject === '한글책' ? ['읽은 방법'] : []).concat(subject === '흘려듣기' ? [] : ['별점']);
+      var head = ['날짜', '시간', '제목', '단계'].concat(showPages ? ['쪽'] : []).concat(modesOf(subject) ? ['읽은 방법'] : []).concat(subject === '흘려듣기' ? [] : ['별점']);
       var body = el('tbody'), lastDate = '';
       rows.forEach(function (x) {
         var tds = [el('td', { 'class': 'num', text: x.date === lastDate ? '' : md(x.date) }), el('td', { 'class': 'num', text: x.min ? x.min + '분' : '' }), el('td', { text: x.b.title || '' }), el('td', { text: x.b.level || '' })];
         if (showPages) tds.push(el('td', { 'class': 'num', text: x.b.pages ? String(x.b.pages) : '' }));
-        if (subject === '한글책') tds.push(el('td', { text: x.b.readMode || '' }));
+        if (modesOf(subject)) tds.push(el('td', { text: x.b.readMode || '' }));
         if (subject !== '흘려듣기') tds.push(el('td', { style: 'color:var(--star);white-space:nowrap', text: x.b.stars || '' }));
         body.appendChild(el('tr', null, tds)); lastDate = x.date;
       });
