@@ -4,12 +4,13 @@
  * - 바코드 라이브러리: 한 번 받으면 보관본을 씁니다.
  * - 기록 저장·불러오기(구글 앱스 스크립트)는 보관하지 않습니다.
  */
-const CACHE = 'reading-log-v21';
+const CACHE = 'reading-log-v22';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIB_HOST = 'unpkg.com';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // 휴대폰에 남아 있는 예전 파일 말고, 꼭 서버에서 새로 받아 보관해요
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -37,9 +38,10 @@ self.addEventListener('fetch', (e) => {
   }
 
   // 같은 사이트의 앱 화면: 새 버전 먼저, 안 되면 보관본
+  // (no-cache: 휴대폰이 10분 동안 들고 있는 예전 파일을 쓰지 않고 서버에 꼭 물어봐요)
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: 'no-cache' }).then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
