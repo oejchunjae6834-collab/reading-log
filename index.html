@@ -213,6 +213,12 @@
   .sess-head .grow { flex: 1; min-width: 0; }
   .sess-act { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 8px; font: inherit; font-size: 13px; padding: 4px 9px; cursor: pointer; flex: 0 0 auto; }
   .sess-act.del { color: var(--danger); }
+  .pick-day { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 4px; font-size: 14px; font-weight: 700; }
+  .pick-row { display: flex; gap: 10px; align-items: center; padding: 8px 2px; border-top: 1px solid var(--line); cursor: pointer; font-size: 15px; }
+  .pick-row input { width: 20px; height: 20px; flex: 0 0 auto; accent-color: var(--accent); }
+  .pick-row .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .pick-row .meta { font-size: 13px; color: var(--muted); }
+  .pick-row.have { opacity: .5; }
   .linkish { display: block; border: 0; background: none; padding: 8px 0 0; font: inherit; font-size: 14px; color: var(--accent); cursor: pointer; text-align: left; }
   .editing-tag { font-size: 12px; font-weight: 700; color: var(--accent); flex: 0 0 auto; }
   .sess.editing { background: var(--accent-soft); margin: 0 -8px; padding: 10px 8px; border-radius: 10px; }
@@ -263,6 +269,7 @@
     <div class="card">
       <p class="label">무엇을 했나요?</p>
       <div class="chips" id="subjects"></div>
+      <p class="small hidden" id="mergeHint" style="margin:10px 0 0"></p>
     </div>
 
     <div class="card" id="timeCard">
@@ -276,6 +283,7 @@
     <div class="card" id="booksCard">
       <p class="label" id="booksLabel">읽은 책</p>
       <button class="btn scanbtn" type="button" id="scanBtn">📷 바코드로 책 넣기</button>
+      <button class="btn ghost scanbtn" type="button" id="pickBtn">📚 읽은 책 가져오기</button>
       <div id="books"></div>
       <button class="btn ghost" type="button" id="addBook">＋ 한 권 더 추가</button>
       <p class="small" id="booksHint" style="margin:8px 0 0">시간은 첫 줄에만 적혀요. 시트에 적던 방식과 같아요.</p>
@@ -354,6 +362,16 @@
   </div>
 </div>
 
+<!-- 읽은 책 / 최근 흘려듣기 가져오기 -->
+<div id="pickSheet" class="sheet hidden" role="dialog" aria-labelledby="pickTitle">
+  <div class="sheet-box">
+    <div class="sheet-head"><b id="pickTitle">📚 읽은 책 가져오기</b><button class="chip" type="button" id="pickClose">닫기</button></div>
+    <p class="small" id="pickMsg" style="margin:8px 0 4px"></p>
+    <div id="pickList"></div>
+    <div style="position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:var(--card);padding:12px 0 calc(4px + env(safe-area-inset-bottom));margin-bottom:calc(-16px - env(safe-area-inset-bottom))"><button class="btn" type="button" id="pickGo">넣기</button></div>
+  </div>
+</div>
+
 <!-- 제목으로 찾기 -->
 <div id="searchSheet" class="sheet hidden" role="dialog" aria-label="제목으로 책 찾기">
   <div class="sheet-box">
@@ -397,6 +415,14 @@
   var MODES_BY = { '한글책': READ_MODES, '영어책': ['음독', '묵독'] };
   function modesOf(subject) { return MODES_BY[subject] || null; }
   function validMode(subject, m) { var l = modesOf(subject); return l && l.indexOf(m) >= 0 ? m : ''; }
+  // 하루 안에서 과목을 적고 보여 주는 순서 (시트의 연결 다리와 같아요)
+  var DAY_ORDER = ['흘려듣기', '집중듣기', '영어책', '한글책', '수학', '메모'];
+  function subjectRank(s) { var i = DAY_ORDER.indexOf(s); return i < 0 ? DAY_ORDER.length : i; }
+  function sortedSessions(list) {
+    return list.map(function (s, i) { return [s, i]; })
+      .sort(function (a, b) { return subjectRank(a[0].subject) - subjectRank(b[0].subject) || a[1] - b[1]; })
+      .map(function (x) { return x[0]; });
+  }
   function pre(p, n) { var a = []; for (var i = 1; i <= n; i++) a.push(p + i); return a; }
 
   // ── 휴대폰에 저장하는 설정 (실패해도 앱은 돌아가게) ─────────
@@ -506,12 +532,23 @@
     }
     return null;
   }
-  function demoAdd(p, at) {
+  function demoAdd(p) {
     var day = demoDays.filter(function (d) { return d.date === p.date; })[0];
     if (!day) { day = { date: p.date, total: 0, sessions: [] }; demoDays.push(day); demoDays.sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
     var s = { subject: p.subject, minutes: Number(p.minutes) || 0, memo: p.memo, books: p.items.filter(function (b) { return b.title; }) };
-    if (at != null) day.sessions.splice(at, 0, s); else day.sessions.push(s);
+    // 시트처럼: 그날 같은 과목이 있으면 하나로 합쳐요 (시간은 더하고, 책은 이어 붙여요)
+    var same = day.sessions.filter(function (x) { return x.subject === p.subject; }).pop();
+    if (same) {
+      same.minutes = (Number(same.minutes) || 0) + s.minutes; same.books = same.books.concat(s.books);
+      if (s.memo) same.memo = same.memo ? same.memo + ' / ' + s.memo : s.memo;
+      demoTotal(day); return true;
+    }
+    // 없으면 과목 순서에 맞는 자리에 넣어요
+    var at = 0;
+    day.sessions.forEach(function (x, i) { if (subjectRank(x.subject) <= subjectRank(p.subject)) at = i + 1; });
+    day.sessions.splice(at, 0, s);
     demoTotal(day);
+    return false;
   }
 
   function demoApi(p) {
@@ -535,13 +572,13 @@
           return res({ ok: true, rows: rows });
         }
         if (p.action === 'range') return res({ ok: true, days: demoDays.filter(function (d) { return d.date >= p.from && d.date <= p.to; }) });
-        if (p.action === 'add') { demoAdd(p); return res({ ok: true, rows: Math.max(1, p.items.length) }); }
+        if (p.action === 'add') { var merged = demoAdd(p); return res({ ok: true, rows: Math.max(1, p.items.length), merged: merged }); }
         if (p.action === 'update' || p.action === 'delete') {
           var hit = demoFind(p.row);
           if (!hit) return res({ ok: false, error: '수정할 기록을 찾지 못했어요.' });
           hit.day.sessions.splice(hit.i, 1); demoTotal(hit.day);
           if (!hit.day.sessions.length) demoDays.splice(demoDays.indexOf(hit.day), 1);
-          if (p.action === 'update') demoAdd(p, hit.day.date === p.date && hit.day.sessions.length ? hit.i : null);
+          if (p.action === 'update') demoAdd(p);
           return res({ ok: true, rows: Math.max(1, (p.items || []).length) });
         }
         if (p.action === 'isbn') return res({ ok: true, book: demoBook('예시 책 ' + p.isbn.slice(-4), p.isbn) });
@@ -716,7 +753,9 @@
     $('booksLabel').textContent = s.label;
     $('booksHint').classList.toggle('hidden', state.books.length < 2);
     $('scanBtn').classList.toggle('hidden', LOOKUP_SUBJ.indexOf(s.name) < 0);
-    renderBooks();
+    $('pickBtn').classList.toggle('hidden', PICK_SUBJ.indexOf(s.name) < 0);
+    $('pickBtn').textContent = s.name === '흘려듣기' ? '🎧 최근 흘려듣기 가져오기' : '📚 읽은 책 가져오기';
+    renderBooks(); renderMergeHint();
   }
 
   function renderBooks() {
@@ -840,7 +879,7 @@
     if (ed) { payload.row = ed.row; payload.count = ed.count; payload.sig = ed.sig; }
     api(payload)
       .then(function (r) {
-        toast(ed ? '수정했어요! ✏️' : '저장했어요! (' + r.rows + '줄) 🎉');
+        toast(ed ? '수정했어요! ✏️' : r.merged ? '이 날 ' + s.name + ' 기록에 합쳤어요! 🎉' : '저장했어요! (' + r.rows + '줄) 🎉');
         markChanged();
         resetForm();
         if (ed && ed.from === 'list') { calSel = date; calMonth = date.slice(0, 7); show('list'); }
@@ -891,6 +930,107 @@
       box.appendChild(el('div', { 'class': 'card empty', style: 'padding:18px 0', text: '아직 이 날 기록이 없어요.' }));
       hint.classList.add('hidden');
     }
+    renderMergeHint();
+  }
+
+  // 고른 날짜에 같은 과목 기록이 이미 있으면, 저장할 때 하나로 합쳐진다고 알려 줘요
+  function renderMergeHint() {
+    var box = $('mergeHint'), key = $('date').value, s = subj();
+    var d = key ? (calCache[key.slice(0, 7)] || {})[key] : null;
+    var same = d && !state.edit ? d.sessions.filter(function (x) { return x.subject === s.name; }) : [];
+    if (!same.length) { box.classList.add('hidden'); return; }
+    var min = same.reduce(function (t, x) { return t + (Number(x.minutes) || 0); }, 0);
+    var n = same.reduce(function (t, x) { return t + x.books.length; }, 0);
+    box.textContent = '💡 이 날 ' + s.name + ' 기록이 이미 있어요' + (min || n ? ' (' + [min ? hm(min) : '', n ? n + (s.name === '흘려듣기' || s.name === '메모' ? '개' : '권') : ''].filter(Boolean).join(' · ') + ')' : '') +
+      '. 저장하면 하나로 합쳐지고' + (s.time ? ' 시간이 더해져요.' : ' 뒤에 이어 붙어요.');
+    box.classList.remove('hidden');
+  }
+
+  // ── 읽은 책 · 최근 흘려듣기 가져오기 ─────────────────────────
+  // 고른 날짜보다 앞선 날의 기록에서 책을 골라 그대로 넣어요. (이번 달 + 지난 달 기록을 봐요)
+  var PICK_SUBJ = ['한글책', '집중듣기', '영어책', '흘려듣기'];
+  var pickItems = [];
+  function openPick() {
+    var s = subj(), key = $('date').value || today(0), mk = key.slice(0, 7);
+    var listen = s.name === '흘려듣기';
+    $('pickTitle').textContent = listen ? '🎧 최근 흘려듣기 가져오기' : '📚 읽은 책 가져오기 · ' + s.name;
+    $('pickMsg').textContent = '불러오는 중…'; $('pickList').innerHTML = ''; $('pickGo').disabled = true;
+    $('pickSheet').classList.remove('hidden');
+    Promise.all([fetchMonth(monthShift(mk, -1)), fetchMonth(mk)]).then(function () {
+      var days = [];
+      [monthShift(mk, -1), mk].forEach(function (m) { var c = calCache[m] || {}; Object.keys(c).forEach(function (k) { if (k < key) days.push(c[k]); }); });
+      days.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      renderPick(s, days, listen);
+    }).catch(function (e) { $('pickMsg').textContent = friendlyErr(e); });
+  }
+  function bookOf(b) { return { title: b.title || '', pages: b.pages || 0, level: b.level || '', readMode: b.readMode || '', cover: b.cover || '', isbn: b.isbn || '' }; }
+  function renderPick(s, days, listen) {
+    var list = $('pickList'); list.innerHTML = ''; pickItems = [];
+    var groups = [];
+    if (listen) {
+      // 흘려듣기: 최근 2주 안에 들은 것을 겹치지 않게, 최근 것부터
+      var seen = {}, items = [], cut = addDays($('date').value || today(0), -14);
+      days.forEach(function (d) {
+        if (d.date < cut) return;
+        d.sessions.forEach(function (x) {
+          if (x.subject !== s.name) return;
+          x.books.forEach(function (b) { var k = normFull(cleanTitle(b.title)); if (k && !seen[k]) { seen[k] = 1; items.push({ b: bookOf(b), last: d.date, first: !items.length || items[0].last === d.date }); } });
+        });
+      });
+      if (items.length) groups.push({ head: '최근 2주 동안 들은 것', items: items });
+    } else {
+      // 책: 그 과목을 기록한 최근 5일, 날짜별로
+      days.forEach(function (d) {
+        if (groups.length >= 5) return;
+        var items = [];
+        d.sessions.forEach(function (x) { if (x.subject === s.name) x.books.forEach(function (b) { if (b.title) items.push({ b: bookOf(b), last: d.date, first: !groups.length }); }); });
+        if (items.length) groups.push({ head: prettyDate(d.date), items: items });
+      });
+    }
+    if (!groups.length) { $('pickMsg').textContent = '최근 두 달 동안 앞선 날에 적은 ' + s.name + ' 기록이 없어요.'; return; }
+    $('pickMsg').textContent = listen ? '넣을 것을 골라 주세요. 가장 최근에 들은 것은 미리 골라 두었어요.' : '넣을 책을 골라 주세요. 가장 최근 날 책은 미리 골라 두었어요.';
+    groups.forEach(function (g) {
+      var boxes = [];
+      var allBtn = el('button', { type: 'button', 'class': 'chip', text: '전부 고르기', on: { click: function () {
+        var on = boxes.some(function (c) { return !c.checked && !c.disabled; });
+        boxes.forEach(function (c) { if (!c.disabled) c.checked = on; }); updatePickBtn();
+      } } });
+      list.appendChild(el('div', { 'class': 'pick-day' }, [el('span', { text: g.head }), allBtn]));
+      g.items.forEach(function (it) {
+        var have = bookIndexOf(it.b.title) >= 0;
+        var cb = el('input', { type: 'checkbox' }); cb.checked = it.first && !have; cb.disabled = have;
+        cb.addEventListener('change', updatePickBtn);
+        boxes.push(cb); pickItems.push({ cb: cb, b: it.b });
+        var meta = [it.b.level, it.b.pages ? it.b.pages + '쪽' : '', it.b.readMode, have ? '이미 넣었어요' : listen ? md(it.last) : ''].filter(Boolean).join(' · ');
+        list.appendChild(el('label', { 'class': 'pick-row' + (have ? ' have' : '') }, [cb,
+          it.b.cover ? el('img', { 'class': 'thumb-s', src: it.b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
+          el('span', { 'class': 't' }, [it.b.title, meta ? el('div', { 'class': 'meta', text: meta }) : null])]));
+      });
+    });
+    updatePickBtn();
+  }
+  function updatePickBtn() {
+    var n = pickItems.filter(function (p) { return p.cb.checked; }).length;
+    $('pickGo').disabled = !n; $('pickGo').textContent = n ? n + (subj().name === '흘려듣기' ? '개' : '권') + ' 넣기' : '골라 주세요';
+  }
+  function applyPick() {
+    var s = subj(), added = 0, seen = {};
+    pickItems.forEach(function (p) {
+      var k = normFull(p.b.title);
+      if (!p.cb.checked || seen[k] || bookIndexOf(p.b.title) >= 0) return;
+      seen[k] = 1;
+      var b = state.books.filter(function (x) { return !x.title.trim() && !x.isbn && !x.loading; })[0];
+      if (!b) { b = newBook(); state.books.push(b); }
+      b.title = p.b.title; b.author = ''; b.cover = p.b.cover; b.isbn = p.b.isbn; b.stars = '';
+      if (s.pages && p.b.pages) b.pages = String(p.b.pages);
+      if (s.levels && s.levels.indexOf(p.b.level) >= 0) b.level = p.b.level;
+      else { var m = s.levels ? findLevel(s.name, b.title) : null; if (m) useLevel(b, m, s); }
+      if (validMode(s.name, p.b.readMode)) b.readMode = p.b.readMode;
+      added++;
+    });
+    $('pickSheet').classList.add('hidden');
+    renderForm();
+    toast(added ? added + (s.name === '흘려듣기' ? '개' : '권') + ' 넣었어요. 별점은 새로 골라 주세요' : '넣을 게 없어요');
   }
 
   // ── 기록 수정 · 지우기 ─────────────────────────────────
@@ -945,11 +1085,11 @@
         el('h3', { text: prettyDate(d.date) }), el('span', { 'class': 'total', text: '총 ' + hm(d.total) })
       ])
     ]);
-    d.sessions.forEach(function (s) {
+    sortedSessions(d.sessions).forEach(function (s) {
       var canEdit = s.row && s.sig;
       var head = el('div', { 'class': 'sess-head' }, [
         el('div', { 'class': 'row grow' }, [el('span', { 'class': 'tag', text: s.subject }),
-          s.minutes ? el('span', { 'class': 'small', text: hm(s.minutes) + (s.books.length > 1 ? ' · ' + s.books.length + '권' : '') }) : null]),
+          s.minutes ? el('span', { 'class': 'small', text: hm(s.minutes) + (s.books.length > 1 ? ' · ' + s.books.length + (s.subject === '흘려듣기' || s.subject === '수학' ? '개' : '권') : '') }) : null]),
         canEdit && opts.editRow === s.row ? el('span', { 'class': 'editing-tag', text: '✏️ 수정 중' }) : null,
         canEdit && opts.editRow !== s.row ? el('button', { type: 'button', 'class': 'sess-act', 'aria-label': s.subject + ' 기록 수정', text: '✏️ 수정', on: { click: function () { startEdit(d, s, opts.from); } } }) : null,
         canEdit && opts.editRow !== s.row ? el('button', { type: 'button', 'class': 'sess-act del', 'aria-label': s.subject + ' 기록 지우기', text: '🗑️', on: { click: function () { deleteSession(d, s); } } }) : null
@@ -1790,6 +1930,9 @@
   $('save').addEventListener('click', save);
   $('editCancel').addEventListener('click', function () { var ed = state.edit; resetForm(); toast('수정을 취소했어요'); if (ed && ed.from === 'list') show('list'); });
   $('scanBtn').addEventListener('click', openScanner);
+  $('pickBtn').addEventListener('click', openPick);
+  $('pickClose').addEventListener('click', function () { $('pickSheet').classList.add('hidden'); });
+  $('pickGo').addEventListener('click', applyPick);
   $('scanClose').addEventListener('click', closeScanner);
   $('scanMulti').addEventListener('click', function () {
     multiScan = !multiScan; store('multiScan', multiScan); renderMulti();
