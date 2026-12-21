@@ -366,7 +366,13 @@
 <div id="pickSheet" class="sheet hidden" role="dialog" aria-labelledby="pickTitle">
   <div class="sheet-box">
     <div class="sheet-head"><b id="pickTitle">📚 읽은 책 가져오기</b><button class="chip" type="button" id="pickClose">닫기</button></div>
-    <p class="small" id="pickMsg" style="margin:8px 0 4px"></p>
+    <div class="row" style="margin-top:12px">
+      <label class="small" for="pickDate" style="flex:0 0 auto">날짜 고르기</label>
+      <input type="date" id="pickDate" style="flex:1">
+    </div>
+    <p class="small" style="margin:10px 0 6px">최근에 기록한 날</p>
+    <div class="chips" id="pickChips"></div>
+    <p class="small" id="pickMsg" style="margin:12px 0 4px"></p>
     <div id="pickList"></div>
     <div style="position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:var(--card);padding:12px 0 calc(4px + env(safe-area-inset-bottom));margin-bottom:calc(-16px - env(safe-area-inset-bottom))"><button class="btn" type="button" id="pickGo">넣기</button></div>
   </div>
@@ -947,65 +953,89 @@
   }
 
   // ── 읽은 책 · 최근 흘려듣기 가져오기 ─────────────────────────
-  // 고른 날짜보다 앞선 날의 기록에서 책을 골라 그대로 넣어요. (이번 달 + 지난 달 기록을 봐요)
+  // 날짜를 골라서 그날 적은 책을 그대로 넣어요. 최근에 기록한 날은 버튼으로 바로 고를 수 있어요.
   var PICK_SUBJ = ['한글책', '집중듣기', '영어책', '흘려듣기'];
-  var pickItems = [];
+  var pickItems = [], pick = null, pickSeq = 0;
   function openPick() {
-    var s = subj(), key = $('date').value || today(0), mk = key.slice(0, 7);
-    var listen = s.name === '흘려듣기';
+    var s = subj(), key = $('date').value || today(0), mk = key.slice(0, 7), listen = s.name === '흘려듣기';
+    pick = { s: s, listen: listen, base: key, sel: null, recent: [] };
     $('pickTitle').textContent = listen ? '🎧 최근 흘려듣기 가져오기' : '📚 읽은 책 가져오기 · ' + s.name;
-    $('pickMsg').textContent = '불러오는 중…'; $('pickList').innerHTML = ''; $('pickGo').disabled = true;
+    $('pickDate').max = today(0); $('pickDate').value = '';
+    $('pickChips').innerHTML = ''; $('pickList').innerHTML = ''; $('pickMsg').textContent = '불러오는 중…'; updatePickBtn();
     $('pickSheet').classList.remove('hidden');
     Promise.all([fetchMonth(monthShift(mk, -1)), fetchMonth(mk)]).then(function () {
+      // 고른 날짜보다 앞선 날 가운데, 이 과목을 기록한 최근 6일
       var days = [];
-      [monthShift(mk, -1), mk].forEach(function (m) { var c = calCache[m] || {}; Object.keys(c).forEach(function (k) { if (k < key) days.push(c[k]); }); });
-      days.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-      renderPick(s, days, listen);
+      [monthShift(mk, -1), mk].forEach(function (m) { var c = calCache[m] || {}; Object.keys(c).forEach(function (k) { if (k < key && dayItems(c[k], s.name).length) days.push(k); }); });
+      pick.recent = days.sort().reverse().slice(0, 6);
+      pickSelect(listen ? 'recent' : pick.recent[0] || addDays(key, -1));
     }).catch(function (e) { $('pickMsg').textContent = friendlyErr(e); });
   }
+  function dayItems(d, subject) {
+    var out = [];
+    if (d) d.sessions.forEach(function (x) { if (x.subject === subject) x.books.forEach(function (b) { if (b.title) out.push(bookOf(b)); }); });
+    return out;
+  }
   function bookOf(b) { return { title: b.title || '', pages: b.pages || 0, level: b.level || '', readMode: b.readMode || '', cover: b.cover || '', isbn: b.isbn || '' }; }
-  function renderPick(s, days, listen) {
-    var list = $('pickList'); list.innerHTML = ''; pickItems = [];
-    var groups = [];
-    if (listen) {
-      // 흘려듣기: 최근 2주 안에 들은 것을 겹치지 않게, 최근 것부터
-      var seen = {}, items = [], cut = addDays($('date').value || today(0), -14);
-      days.forEach(function (d) {
-        if (d.date < cut) return;
-        d.sessions.forEach(function (x) {
-          if (x.subject !== s.name) return;
-          x.books.forEach(function (b) { var k = normFull(cleanTitle(b.title)); if (k && !seen[k]) { seen[k] = 1; items.push({ b: bookOf(b), last: d.date, first: !items.length || items[0].last === d.date }); } });
+  function pickChips() {
+    var box = $('pickChips'); box.innerHTML = '';
+    var opts = (pick.listen ? [['recent', '최근 2주']] : []).concat(pick.recent.map(function (k) { return [k, md(k) + ' (' + '일월화수목금토'[parseKey(k).getDay()] + ')' + (k === today(-1) ? ' 어제' : '')]; }));
+    opts.forEach(function (o) {
+      box.appendChild(el('button', { type: 'button', 'class': 'chip' + (pick.sel === o[0] ? ' on' : ''), 'aria-pressed': pick.sel === o[0] ? 'true' : 'false', text: o[1],
+        on: { click: function () { pickSelect(o[0]); } } }));
+    });
+  }
+  // 날짜(또는 '최근 2주')를 고르면 그 기록을 불러와 보여 줘요
+  function pickSelect(sel) {
+    var seq = ++pickSeq;
+    pick.sel = sel; $('pickDate').value = sel === 'recent' ? '' : sel;
+    pickChips();
+    if (sel === 'recent') return renderPick();
+    $('pickList').innerHTML = ''; $('pickMsg').textContent = '불러오는 중…'; pickItems = []; updatePickBtn();
+    fetchMonth(sel.slice(0, 7)).then(function () { if (seq === pickSeq) renderPick(); })
+      .catch(function (e) { if (seq === pickSeq) $('pickMsg').textContent = friendlyErr(e); });
+  }
+  function renderPick() {
+    var s = pick.s, list = $('pickList'), items = [];
+    list.innerHTML = ''; pickItems = [];
+    if (pick.sel === 'recent') {
+      // 흘려듣기: 최근 2주 동안 들은 것을 겹치지 않게, 최근 것부터 (가장 최근 날 것은 미리 골라 둬요)
+      var seen = {}, cut = addDays(pick.base, -14), firstDay = '';
+      [pick.base.slice(0, 7), monthShift(pick.base.slice(0, 7), -1)].forEach(function (m) {
+        var c = calCache[m] || {};
+        Object.keys(c).sort().reverse().forEach(function (k) {
+          if (k >= pick.base || k < cut) return;
+          dayItems(c[k], s.name).forEach(function (b) {
+            var nk = normFull(cleanTitle(b.title));
+            if (!nk || seen[nk]) return;
+            seen[nk] = 1; if (!firstDay) firstDay = k;
+            items.push({ b: b, sub: md(k), on: k === firstDay });
+          });
         });
       });
-      if (items.length) groups.push({ head: '최근 2주 동안 들은 것', items: items });
+      $('pickMsg').textContent = items.length ? '넣을 것을 골라 주세요. 가장 최근에 들은 것은 미리 골라 두었어요.' : '최근 2주 동안 앞선 날에 적은 흘려듣기가 없어요. 위에서 날짜를 골라 보세요.';
     } else {
-      // 책: 그 과목을 기록한 최근 5일, 날짜별로
-      days.forEach(function (d) {
-        if (groups.length >= 5) return;
-        var items = [];
-        d.sessions.forEach(function (x) { if (x.subject === s.name) x.books.forEach(function (b) { if (b.title) items.push({ b: bookOf(b), last: d.date, first: !groups.length }); }); });
-        if (items.length) groups.push({ head: prettyDate(d.date), items: items });
-      });
+      var d = (calCache[pick.sel.slice(0, 7)] || {})[pick.sel];
+      items = dayItems(d, s.name).map(function (b) { return { b: b, sub: '', on: true }; });
+      $('pickMsg').textContent = items.length ? prettyDate(pick.sel) + ' ' + s.name + ' ' + items.length + (pick.listen ? '개' : '권') + '이에요. 넣을 것만 남겨 주세요.'
+        : prettyDate(pick.sel) + '에는 ' + s.name + ' 기록이 없어요. 다른 날짜를 골라 주세요.';
     }
-    if (!groups.length) { $('pickMsg').textContent = '최근 두 달 동안 앞선 날에 적은 ' + s.name + ' 기록이 없어요.'; return; }
-    $('pickMsg').textContent = listen ? '넣을 것을 골라 주세요. 가장 최근에 들은 것은 미리 골라 두었어요.' : '넣을 책을 골라 주세요. 가장 최근 날 책은 미리 골라 두었어요.';
-    groups.forEach(function (g) {
-      var boxes = [];
-      var allBtn = el('button', { type: 'button', 'class': 'chip', text: '전부 고르기', on: { click: function () {
+    if (!items.length) return updatePickBtn();
+    var boxes = [];
+    list.appendChild(el('div', { 'class': 'pick-day' }, [el('span', { text: pick.sel === 'recent' ? '최근 2주 동안 들은 것' : prettyDate(pick.sel) }),
+      el('button', { type: 'button', 'class': 'chip', text: '전부 고르기 / 빼기', on: { click: function () {
         var on = boxes.some(function (c) { return !c.checked && !c.disabled; });
         boxes.forEach(function (c) { if (!c.disabled) c.checked = on; }); updatePickBtn();
-      } } });
-      list.appendChild(el('div', { 'class': 'pick-day' }, [el('span', { text: g.head }), allBtn]));
-      g.items.forEach(function (it) {
-        var have = bookIndexOf(it.b.title) >= 0;
-        var cb = el('input', { type: 'checkbox' }); cb.checked = it.first && !have; cb.disabled = have;
-        cb.addEventListener('change', updatePickBtn);
-        boxes.push(cb); pickItems.push({ cb: cb, b: it.b });
-        var meta = [it.b.level, it.b.pages ? it.b.pages + '쪽' : '', it.b.readMode, have ? '이미 넣었어요' : listen ? md(it.last) : ''].filter(Boolean).join(' · ');
-        list.appendChild(el('label', { 'class': 'pick-row' + (have ? ' have' : '') }, [cb,
-          it.b.cover ? el('img', { 'class': 'thumb-s', src: it.b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
-          el('span', { 'class': 't' }, [it.b.title, meta ? el('div', { 'class': 'meta', text: meta }) : null])]));
-      });
+      } } })]));
+    items.forEach(function (it) {
+      var have = bookIndexOf(it.b.title) >= 0;
+      var cb = el('input', { type: 'checkbox' }); cb.checked = it.on && !have; cb.disabled = have;
+      cb.addEventListener('change', updatePickBtn);
+      boxes.push(cb); pickItems.push({ cb: cb, b: it.b });
+      var meta = [it.b.level, it.b.pages ? it.b.pages + '쪽' : '', it.b.readMode, have ? '이미 넣었어요' : it.sub].filter(Boolean).join(' · ');
+      list.appendChild(el('label', { 'class': 'pick-row' + (have ? ' have' : '') }, [cb,
+        it.b.cover ? el('img', { 'class': 'thumb-s', src: it.b.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
+        el('span', { 'class': 't' }, [it.b.title, meta ? el('div', { 'class': 'meta', text: meta }) : null])]));
     });
     updatePickBtn();
   }
@@ -1933,6 +1963,7 @@
   $('pickBtn').addEventListener('click', openPick);
   $('pickClose').addEventListener('click', function () { $('pickSheet').classList.add('hidden'); });
   $('pickGo').addEventListener('click', applyPick);
+  $('pickDate').addEventListener('change', function () { var v = $('pickDate').value; if (pick && /^\d{4}-\d{2}-\d{2}$/.test(v)) pickSelect(v); });
   $('scanClose').addEventListener('click', closeScanner);
   $('scanMulti').addEventListener('click', function () {
     multiScan = !multiScan; store('multiScan', multiScan); renderMulti();
